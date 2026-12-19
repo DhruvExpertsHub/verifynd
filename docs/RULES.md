@@ -5,9 +5,10 @@ the mistake looks like, what the safe version looks like, how a rule can
 find it, and why it sits where it does. A glossary of every abbreviation
 is at the end.
 
-> **Status:** family #11 is written and tested, and so are parts of #4
-> (redirect without `exit`) and #8 (request fields turned into variables).
-> The rest are planned. The **Status** column moves to *Written* and then
+> **Status:** family #11 is written and tested, and so are parts of #1
+> (SQL injection), #3 (file upload), #4 (redirect without `exit`) and #8
+> (request fields turned into variables). The rest are planned. Results on
+> real code are logged in [EVALUATION.md](EVALUATION.md). The **Status** column moves to *Written* and then
 > *Tested* as each rule lands with its test file, and GitHub re-runs every
 > rule's tests on every push.
 
@@ -54,9 +55,9 @@ entry below is rated with that limit in mind.
 
 | # | Family | Tier | Severity | Kind | Expected reliability | Open rules today | Status |
 |---|---|---|---|---|---|---|---|
-| 1 | SQL injection in `mysqli` queries | 1 | ERROR | Taint | High | Partial | Planned |
+| 1 | SQL injection in `mysqli` queries | 1 | ERROR | Taint | High | Partial | **1a Tested** |
 | 2 | Cross-site scripting (XSS) in PHP output | 1 | ERROR / WARNING | Taint | Medium–high | Partial | Planned |
-| 3 | Unrestricted file upload | 1 | ERROR | Taint + pattern | High | **None** | Planned |
+| 3 | Unrestricted file upload | 1 | ERROR | Taint + pattern | High | **None** | **3a, 3b Tested** |
 | 4 | Missing login/role check; redirect without `exit` | 1 | WARNING | Audit + pattern | Low–medium / high | **None** | **4a Tested** |
 | 5 | SQL identifier injection (`ORDER BY $_GET[...]`) | 1 | ERROR | Taint | High | Incidental | Planned |
 | 6 | `include` / `require` built from input | 1 | ERROR | Taint | High | Yes | Planned |
@@ -115,6 +116,16 @@ tested on Windows and XAMPP ([Exploit-DB 50522][edb50522]).
 it, not `mysqli_query`, and does not treat `intval` or casts as cleaning
 ([tainted-sql-string][sg-sqli]).
 
+**Written so far (1a):** in
+[`rules/php/sql-injection.yaml`](../rules/php/sql-injection.yaml), with 15
+test cases: `sqli-request-in-query` (visitor input reaching `mysqli_query`,
+`->query()`, `multi_query`, `real_query`, `->exec()`) and
+`sqli-request-pasted-into-prepare` (visitor input pasted into the SQL given
+to `prepare()`). A value picked from the app's own list with the visitor's
+input as the key is treated as safe, so the recommended `ORDER BY` fix is
+not flagged. **Next (1b):** escaping used on an unquoted number, which DVWA's
+*medium* level shows is a real miss ([EVALUATION.md](EVALUATION.md)).
+
 ### 2. Cross-site scripting (XSS) in PHP output · CWE-79
 
 **Looks like**
@@ -167,6 +178,15 @@ high-threat WordPress bugs ([Wordfence 2024][wordfence]).
 
 **Gap filled:** no open Semgrep PHP rule mentions `move_uploaded_file`
 ([semgrep-rules PHP folder][sg-php]).
+
+**Written so far (3a, 3b):** in
+[`rules/php/file-upload.yaml`](../rules/php/file-upload.yaml), with 10 test
+cases: `upload-keeps-visitor-filename` (the visitor's file name reaching
+`move_uploaded_file`, `copy` or `rename`; `basename()` is deliberately not
+treated as safe) and `upload-trusts-browser-type` (a decision based on
+`$_FILES[...]['type']`, unless the same check also inspects the real content
+with `getimagesize()`, `finfo_file()` or similar). **Next (3c):** an upload
+with no extension allow-list.
 
 ### 4. Missing login or role check · CWE-862, CWE-698
 

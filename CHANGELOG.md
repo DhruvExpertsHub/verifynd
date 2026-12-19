@@ -6,6 +6,22 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 2026-12-19 — SQL injection and file upload rules; evaluation log
+
+**Added**
+- `rules/php/sql-injection.yaml`: `sqli-request-in-query` and
+  `sqli-request-pasted-into-prepare` (family #1a). Taint rules from
+  request data to mysqli/PDO query functions and to the SQL given to
+  `prepare()`; casts, `intval`, escaping, hashes and fixed-list lookups
+  count as safe. 15 test cases.
+- `rules/php/file-upload.yaml`: `upload-keeps-visitor-filename` and
+  `upload-trusts-browser-type` (family #3a, #3b). 10 test cases.
+- `docs/EVALUATION.md`: results on DVWA and EduAdapt, the false alarms
+  found and fixed on the way, and running totals.
+
+**Changed**
+- `docs/RULES.md`: #1a and #3a/#3b marked Tested, with next steps 1b and 3c.
+
 ### 2026-12-19 — Automatic rule tests; redirect and request-to-variable rules
 
 **Added**

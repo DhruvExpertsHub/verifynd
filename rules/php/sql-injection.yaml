@@ -1,0 +1,142 @@
+# ------------------------------------------------------------------
+#  verifynd rule family #1: SQL injection in mysqli queries.
+#  See docs/RULES.md#1-sql-injection-in-mysqli-queries
+# ------------------------------------------------------------------
+rules:
+  - id: sqli-request-in-query
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    options:
+      # A value picked from the app's own list using the visitor's input as
+      # the key ($cols[$_GET['sort']]) is safe: only the list's contents
+      # matter. A list that holds visitor input is still tracked.
+      taint_assume_safe_indexes: true
+    message: >-
+      Visitor input is pasted into an SQL query. Someone can type SQL into the
+      form or the address bar and change what the query does: log in as anyone
+      (' OR 1=1 -- ), read other tables or delete data. Use a prepared
+      statement: put a ? in the SQL and pass the value with bind_param(). For a
+      number, (int) $value is also safe.
+    metadata:
+      category: security
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      confidence: HIGH
+      likelihood: HIGH
+      impact: HIGH
+      verifynd-family: 1
+      references:
+        - https://cwe.mitre.org/data/definitions/89.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+        - https://www.php.net/manual/en/mysqli.quickstart.prepared-statements.php
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: file_get_contents("php://input")
+          - pattern: getallheaders()
+          - patterns:
+              - pattern: $_SERVER[$KEY]
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
+    # Turning the value into a number, a true/false, or a hash removes the
+    # danger. Escaping counts here (it protects quoted values); escaping
+    # used for an unquoted number is a separate, planned rule.
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: floatval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: (bool) $X
+          - pattern: filter_var($X, FILTER_VALIDATE_INT, ...)
+          - pattern: filter_var($X, FILTER_VALIDATE_FLOAT, ...)
+          - pattern: mysqli_real_escape_string(...)
+          - pattern: $DB->real_escape_string(...)
+          - pattern: isset(...)
+          - pattern: empty(...)
+          - pattern: count(...)
+          - pattern: md5(...)
+          - pattern: sha1(...)
+          - pattern: hash(...)
+          - pattern: password_hash(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: mysqli_query($C, $SQL, ...)
+              - pattern: mysqli_multi_query($C, $SQL)
+              - pattern: mysqli_real_query($C, $SQL)
+              - pattern: $C->query($SQL, ...)
+              - pattern: $C->multi_query($SQL)
+              - pattern: $C->real_query($SQL)
+              - pattern: $C->exec($SQL)
+          - focus-metavariable: $SQL
+
+  - id: sqli-request-pasted-into-prepare
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    options:
+      # A value picked from the app's own list using the visitor's input as
+      # the key ($cols[$_GET['sort']]) is safe: only the list's contents
+      # matter. A list that holds visitor input is still tracked.
+      taint_assume_safe_indexes: true
+    message: >-
+      prepare() is used, but visitor input is still pasted into the SQL text,
+      so the prepared statement gives no protection. Replace the pasted value
+      with a ? placeholder and pass it with bind_param(). (Column or table
+      names cannot be placeholders: pick them from a fixed list instead.)
+    metadata:
+      category: security
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      confidence: HIGH
+      likelihood: HIGH
+      impact: HIGH
+      verifynd-family: 1
+      references:
+        - https://cwe.mitre.org/data/definitions/89.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+        - https://www.php.net/manual/en/mysqli.quickstart.prepared-statements.php
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: file_get_contents("php://input")
+          - pattern: getallheaders()
+          - patterns:
+              - pattern: $_SERVER[$KEY]
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
+    # Turning the value into a number, a true/false, or a hash removes the
+    # danger. Escaping counts here (it protects quoted values); escaping
+    # used for an unquoted number is a separate, planned rule.
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: floatval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: (bool) $X
+          - pattern: filter_var($X, FILTER_VALIDATE_INT, ...)
+          - pattern: filter_var($X, FILTER_VALIDATE_FLOAT, ...)
+          - pattern: mysqli_real_escape_string(...)
+          - pattern: $DB->real_escape_string(...)
+          - pattern: isset(...)
+          - pattern: empty(...)
+          - pattern: count(...)
+          - pattern: md5(...)
+          - pattern: sha1(...)
+          - pattern: hash(...)
+          - pattern: password_hash(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: mysqli_prepare($C, $SQL)
+              - pattern: $C->prepare($SQL, ...)
+          - focus-metavariable: $SQL

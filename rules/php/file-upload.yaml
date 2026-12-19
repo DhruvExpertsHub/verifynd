@@ -1,0 +1,94 @@
+# ------------------------------------------------------------------
+#  verifynd rule family #3: unrestricted file upload.
+#  See docs/RULES.md#3-unrestricted-file-upload
+#  (This file: 3a keeps the visitor's file name, 3b trusts the
+#  browser's file type. 3c, no extension allow-list, comes later.)
+# ------------------------------------------------------------------
+rules:
+  - id: upload-keeps-visitor-filename
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    message: >-
+      The uploaded file is saved under the name the visitor chose. Someone can
+      upload shell.php (or photo.php.jpg on some servers) and then open it in
+      the browser to run their own code on your server. basename() does not
+      help: it only removes folder names. Generate the name yourself, for
+      example bin2hex(random_bytes(16)) . '.jpg', after checking the extension
+      against a short allow-list, and store uploads outside the web root.
+    metadata:
+      category: security
+      cwe: ["CWE-434: Unrestricted Upload of File with Dangerous Type"]
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 3
+      references:
+        - https://cwe.mitre.org/data/definitions/434.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+        - https://portswigger.net/web-security/file-upload
+    pattern-sources:
+      - pattern: $_FILES[$F]['name']
+    # Taking only the extension is not "keeping the name". Whether the
+    # extension itself is checked is rule 3c's job.
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: pathinfo($N, PATHINFO_EXTENSION)
+          - pattern: substr($N, <... strrpos(...) ...>, ...)
+          - pattern: end(...)
+          - pattern: strlen(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: move_uploaded_file($TMP, $DEST)
+              - pattern: copy($TMP, $DEST)
+              - pattern: rename($TMP, $DEST)
+          - focus-metavariable: $DEST
+
+  - id: upload-trusts-browser-type
+    languages: [php]
+    severity: WARNING
+    mode: taint
+    message: >-
+      The upload check relies on $_FILES[...]['type'], which the visitor's
+      browser sends and an attacker can set to anything (e.g. image/jpeg for a
+      PHP file). Check the extension against an allow-list and the content on
+      the server, for example with getimagesize() or finfo_file().
+    metadata:
+      category: security
+      cwe: ["CWE-434: Unrestricted Upload of File with Dangerous Type", "CWE-345: Insufficient Verification of Data Authenticity"]
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 3
+      references:
+        - https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+    pattern-sources:
+      - pattern: $_FILES[$F]['type']
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $T == $X
+              - pattern: $T === $X
+              - pattern: $T != $X
+              - pattern: $T !== $X
+              - pattern: in_array($T, ...)
+          - focus-metavariable: $T
+          # Harmless as an extra check when the same decision also
+          # inspects the file's real content on the server.
+          - pattern-not-inside: |
+              if (<... getimagesize(...) ...>) { ... }
+          - pattern-not-inside: |
+              if (<... getimagesize(...) ...>) { ... } else { ... }
+          - pattern-not-inside: |
+              if (<... finfo_file(...) ...>) { ... }
+          - pattern-not-inside: |
+              if (<... finfo_file(...) ...>) { ... } else { ... }
+          - pattern-not-inside: |
+              if (<... mime_content_type(...) ...>) { ... }
+          - pattern-not-inside: |
+              if (<... mime_content_type(...) ...>) { ... } else { ... }
+          - pattern-not-inside: |
+              if (<... exif_imagetype(...) ...>) { ... }
+          - pattern-not-inside: |
+              if (<... exif_imagetype(...) ...>) { ... } else { ... }
