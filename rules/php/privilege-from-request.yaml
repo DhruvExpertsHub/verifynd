@@ -1,0 +1,63 @@
+# ------------------------------------------------------------------
+#  verifynd rule family #8: privileges taken from the browser.
+#  See docs/RULES.md#8-privilege-from-the-browser
+#  (This file: turning request fields into variables. The
+#  role-from-the-form taint rule comes later.)
+# ------------------------------------------------------------------
+rules:
+  - id: extract-from-request
+    languages: [php]
+    severity: ERROR
+    message: >-
+      extract() turns every field the visitor sends into a PHP variable, so an
+      attacker can set or overwrite any variable your code relies on, for
+      example by posting is_admin=1 or user_id=1. Read each field you need on
+      its own instead: $email = $_POST['email'] ?? '';
+    metadata:
+      category: security
+      cwe: ["CWE-621: Variable Extraction Error", "CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"]
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 8
+      references:
+        - https://cwe.mitre.org/data/definitions/621.html
+        - https://www.php.net/manual/en/function.extract.php
+    pattern-either:
+      - pattern: extract($_GET, ...)
+      - pattern: extract($_POST, ...)
+      - pattern: extract($_REQUEST, ...)
+      - pattern: extract($_COOKIE, ...)
+      - pattern: extract($_FILES, ...)
+
+  - id: request-fields-to-variables
+    languages: [php]
+    severity: ERROR
+    message: >-
+      This loop creates a PHP variable for every field the visitor sends (the
+      old "register_globals" trick). An attacker can set or overwrite any
+      variable your code relies on, such as $is_admin or $user_id. Read each
+      field you need on its own instead: $email = $_POST['email'] ?? '';
+    metadata:
+      category: security
+      cwe: ["CWE-621: Variable Extraction Error", "CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"]
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 8
+      references:
+        - https://cwe.mitre.org/data/definitions/621.html
+        - https://www.php.net/manual/en/security.globals.php
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              foreach ($_GET as $K => $V) { ... }
+          - pattern-inside: |
+              foreach ($_POST as $K => $V) { ... }
+          - pattern-inside: |
+              foreach ($_REQUEST as $K => $V) { ... }
+          - pattern-inside: |
+              foreach ($_COOKIE as $K => $V) { ... }
+      - pattern-either:
+          - pattern: $$K = $X;
+          - pattern: ${$K} = $X;

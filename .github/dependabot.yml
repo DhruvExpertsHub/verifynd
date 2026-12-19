@@ -1,0 +1,10 @@
+# Once a week, check whether the GitHub-made tools in the workflows
+# have a newer version, and if so open a pull request suggesting the
+# swap. Nothing changes until it is accepted. (Opengrep itself is
+# updated by hand: see the note at the top of test-rules.yml.)
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

@@ -6,6 +6,26 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 2026-12-19 — Automatic rule tests; redirect and request-to-variable rules
+
+**Added**
+- `.github/workflows/test-rules.yml`: on every push and pull request,
+  downloads Opengrep 2.2.0, checks its SHA-256 fingerprint and runs every
+  rule's test file. A wrong answer or a rule file that does not load
+  fails the run. Read-only access; actions pinned by commit SHA.
+- `.github/dependabot.yml`: weekly pull requests for newer GitHub Actions.
+- `rules/php/missing-access-check.yaml`: `redirect-without-exit` (family
+  #4a): a `header("Location: ...")` decision with no `exit` after it.
+  16 test cases in `missing-access-check.php`.
+- `rules/php/privilege-from-request.yaml`: `extract-from-request` and
+  `request-fields-to-variables` (family #8a): turning visitor input into
+  PHP variables. 9 test cases in `privilege-from-request.php`.
+
+**Changed**
+- `README.md`: rule-test status badge.
+- `docs/RULES.md`: #4a and #8a marked Tested; #8 now also lists the
+  `$$key = $value` loop; testing section mentions the automatic run.
+
 ### 2026-11-16 — First rules: errors shown to visitors (family #11)
 
 **Added**

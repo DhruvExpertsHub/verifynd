@@ -1,0 +1,44 @@
+# ==================================================================
+#  verifynd: test every rule on every push
+#
+#  Each rule file in rules/ has a test file beside it. Opengrep runs
+#  them and checks that every line marked "ruleid" is flagged and
+#  every line marked "ok" is not. One wrong answer, or one rule file
+#  that does not load, fails the run.
+#
+#  Opengrep is downloaded by exact version and its fingerprint
+#  (SHA-256 checksum) is checked before it runs. Update both lines
+#  together when moving to a newer Opengrep.
+# ==================================================================
+name: test-rules
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:       # adds a "Run workflow" button on GitHub
+
+# Read-only: the tests can look at the code, never change it.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: "Rule tests (Opengrep 2.2.0)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Get a copy of the code. No saved login is left behind.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Download Opengrep and check its fingerprint before using it.
+      - name: Install Opengrep 2.2.0 (fingerprint-checked)
+        run: |
+          curl -sSfL -o opengrep https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_x86
+          echo "c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74  opengrep" | sha256sum -c -
+          chmod +x opengrep
+
+      # Run every rule's test file. Fails on any wrong answer or broken rule.
+      - name: Run the rule tests
+        run: ./opengrep test rules/

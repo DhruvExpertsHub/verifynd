@@ -1,5 +1,7 @@
 # verifynd
 
+[![Rule tests](https://github.com/DhruvExpertsHub/verifynd/actions/workflows/test-rules.yml/badge.svg)](https://github.com/DhruvExpertsHub/verifynd/actions/workflows/test-rules.yml)
+
 Security checks for plain PHP + MySQL projects: the XAMPP-and-tutorials
 style that most student and small-business sites are built in.
 

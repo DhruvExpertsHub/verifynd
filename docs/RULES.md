@@ -5,9 +5,11 @@ the mistake looks like, what the safe version looks like, how a rule can
 find it, and why it sits where it does. A glossary of every abbreviation
 is at the end.
 
-> **Status:** family #11 is written and tested; the rest are planned. The
-> **Status** column moves to *Written* and then *Tested* as each rule lands
-> with its test file.
+> **Status:** family #11 is written and tested, and so are parts of #4
+> (redirect without `exit`) and #8 (request fields turned into variables).
+> The rest are planned. The **Status** column moves to *Written* and then
+> *Tested* as each rule lands with its test file, and GitHub re-runs every
+> rule's tests on every push.
 
 ## How this list was ranked
 
@@ -55,11 +57,11 @@ entry below is rated with that limit in mind.
 | 1 | SQL injection in `mysqli` queries | 1 | ERROR | Taint | High | Partial | Planned |
 | 2 | Cross-site scripting (XSS) in PHP output | 1 | ERROR / WARNING | Taint | Medium–high | Partial | Planned |
 | 3 | Unrestricted file upload | 1 | ERROR | Taint + pattern | High | **None** | Planned |
-| 4 | Missing login/role check; redirect without `exit` | 1 | WARNING | Audit + pattern | Low–medium / high | **None** | Planned |
+| 4 | Missing login/role check; redirect without `exit` | 1 | WARNING | Audit + pattern | Low–medium / high | **None** | **4a Tested** |
 | 5 | SQL identifier injection (`ORDER BY $_GET[...]`) | 1 | ERROR | Taint | High | Incidental | Planned |
 | 6 | `include` / `require` built from input | 1 | ERROR | Taint | High | Yes | Planned |
 | 7 | Running code: `eval`, shell commands, `unserialize` | 1 | ERROR | Taint + pattern | High | Mostly | Planned |
-| 8 | Privilege from the browser: role in the form, `extract($_POST)` | 2 | ERROR | Taint + pattern | Medium–high | `extract` only | Planned |
+| 8 | Privilege from the browser: role in the form, `extract($_POST)` | 2 | ERROR | Taint + pattern | Medium–high | `extract` only | **8a Tested** |
 | 9 | IDOR: trusting `user_id` / `student_id` from the request | 2 | WARNING | Audit | Low–medium | **None** | Planned |
 | 10 | Weak password storage and loose comparison | 2 | ERROR / WARNING | Pattern | High (name-scoped) | Partial, noisy | Planned |
 | 11 | Database errors and debug output shown to visitors | 2 | WARNING | Taint + pattern | Very high | `phpinfo` only | **Tested** |
@@ -186,6 +188,14 @@ not followed by `exit`/`die`. (b) An audit, limited to folders like
 upload with no `$_SESSION` check and no `require` of a guard-like file.
 (b) is low–medium reliability, because the real check may live elsewhere.
 
+**Written so far:** (a) as `redirect-without-exit` in
+[`rules/php/missing-access-check.yaml`](../rules/php/missing-access-check.yaml),
+with 16 test cases. It accepts an `exit` later in the same branch or
+straight after the whole `if`/`else`, and ignores a redirect on the last
+line of a script (as in a logout page), which has nothing after it to leak.
+On EduAdapt's 28 redirects it reports none, after one fix for the
+"exit after the whole if/else" shape found there. (b) is planned.
+
 **Why fourth, and why new:** broken access control is OWASP's #1 for 2025
 ([OWASP A01:2025][owasp-a01]), missing authorisation rose to #4 in the CWE
 Top 25 ([CWE Top 25][cwe25]), and it was the most exploited WordPress
@@ -247,7 +257,9 @@ generated for 30 PHP apps with zero false positives
 ### 8. Privilege from the browser · CWE-269, CWE-915
 
 **Looks like:** `$_SESSION['role'] = $_POST['role'];`, an `INSERT` that
-writes `$_POST['role']` into `users`, `extract($_POST);`
+writes `$_POST['role']` into `users`, `extract($_POST);`, or a loop that
+turns every posted field into a variable:
+`foreach ($_POST as $k => $v) { $$k = $v; }`
 
 **Safe version:** the server sets the role (`learner` by default) and only
 an admin-guarded page can change it. Read inputs one by one:
@@ -257,6 +269,12 @@ an admin-guarded page can change it. Read inputs one by one:
 (very high reliability). Taint from the request into `$_SESSION` keys or
 SQL columns named like `role`, `is_admin`, `user_type`, `level`
 (medium–high).
+
+**Written so far:** in
+[`rules/php/privilege-from-request.yaml`](../rules/php/privilege-from-request.yaml),
+with 9 test cases: `extract-from-request` (`extract()` on `$_GET`, `$_POST`,
+`$_REQUEST`, `$_COOKIE` or `$_FILES`) and `request-fields-to-variables`
+(the `$$key = $value` loop). The role-from-the-form taint rule is planned.
 
 **Why:** privilege escalation was 24% of 2024's high-threat WordPress
 bugs ([Wordfence 2024][wordfence]). `extract()` also blinds other
@@ -425,6 +443,8 @@ its findings, because a rule reading one file cannot judge them.
 - **Every rule ships with a test file** beside it. A `// ruleid:` comment
   marks a line that must be flagged; a `// ok:` comment marks a line that
   must not be ([Semgrep rule testing][sg-test]).
+- **GitHub re-runs every test on every push** (the `test-rules` workflow),
+  so a broken or wrongly-behaving rule turns the build red.
 - **Recall** (the share of real bugs caught) will be measured on NIST's
   labelled PHP test suite of about 42,000 cases
   ([Stivalet & Fong, 2016][sard]).

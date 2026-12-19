@@ -1,0 +1,54 @@
+# ------------------------------------------------------------------
+#  verifynd rule family #4: pages that do not stop people who are
+#  not allowed in. See docs/RULES.md#4-missing-login-or-role-check
+#  (4a, this file: redirect without exit. 4b, the missing-guard
+#  audit, comes later.)
+# ------------------------------------------------------------------
+rules:
+  - id: redirect-without-exit
+    languages: [php]
+    severity: WARNING
+    message: >-
+      header("Location: ...") only asks the browser to go somewhere else. PHP
+      keeps running the rest of the page and sends it anyway, so anyone who
+      ignores the redirect (a script, curl, a browser add-on) still sees the
+      protected content or triggers the action. Put exit; on the line right
+      after the redirect.
+    metadata:
+      category: security
+      cwe: ["CWE-698: Execution After Redirect (EAR)"]
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 4
+      references:
+        - https://cwe.mitre.org/data/definitions/698.html
+        - https://owasp.org/www-community/attacks/Execution_After_Redirect_(EAR)
+        - https://www.php.net/manual/en/function.header.php
+    patterns:
+      # A redirect made inside an if or else branch, i.e. a decision such as
+      # "not logged in, go away". A redirect as the very last line of a
+      # script (e.g. after logout) has nothing after it to leak.
+      - pattern-either:
+          - pattern-inside: |
+              if ($COND) { ... }
+          - pattern-inside: |
+              if ($COND) { ... } else { ... }
+          - pattern-inside: |
+              if ($COND) $STMT;
+      - pattern: header($LOC, ...);
+      - metavariable-regex:
+          metavariable: $LOC
+          regex: (?i)^["']\s*location\s*[:]
+      # Fine when exit/die follows later in the same branch...
+      - pattern-not-inside: |
+          header($LOC, ...);
+          ...
+          exit;
+      # ...or straight after the whole if / if-else.
+      - pattern-not-inside: |
+          if (...) { ... }
+          exit;
+      - pattern-not-inside: |
+          if (...) { ... } else { ... }
+          exit;
