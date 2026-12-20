@@ -6,6 +6,21 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 2026-12-20 — Rules 1b and 3c: SQL injection and file upload complete
+
+**Added**
+- `rules/php/sql-injection-escaping.yaml`: `sqli-escaped-value-unquoted`
+  (family #1b): values escaped with `mysqli_real_escape_string()` or
+  `addslashes()` used in SQL with no quotes around them. 10 test cases.
+- `rules/php/file-upload-allowlist.yaml`: `upload-without-extension-allowlist`
+  (family #3c, audit): an upload with no extension allow-list. 7 test cases.
+
+**Changed**
+- `docs/RULES.md`: families #1 and #3 marked Tested.
+- `docs/EVALUATION.md`: DVWA's SQL injection *medium* pages now caught;
+  results for 3c; a full scan of every DVWA page with all 13 rules
+  (45 findings, 43 real, 2 false alarms); updated totals.
+
 ### 2026-12-19 — SQL injection and file upload rules; evaluation log
 
 **Added**

@@ -1,0 +1,47 @@
+rules:
+  - id: sqli-escaped-value-unquoted
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    message: >-
+      An escaped value is put into SQL without quotes around it (for example
+      WHERE id = $id). Escaping only protects text inside quotes: here an
+      attacker can send 1 OR 1=1, which contains no quotes at all, and change
+      the query. Use a prepared statement with a ? placeholder, or turn the
+      value into a number first with (int) $id.
+    metadata:
+      category: security
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      confidence: MEDIUM
+      likelihood: HIGH
+      impact: HIGH
+      verifynd-family: 1
+      references:
+        - https://cwe.mitre.org/data/definitions/89.html
+        - https://www.php.net/manual/en/mysqli.real-escape-string.php
+    # The danger enters where a value is escaped: whoever wrote it knew it
+    # came from outside.
+    pattern-sources:
+      - pattern-either:
+          - pattern: mysqli_real_escape_string(...)
+          - pattern: $DB->real_escape_string(...)
+          - pattern: addslashes(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: floatval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: filter_var($X, FILTER_VALIDATE_INT, ...)
+    pattern-sinks:
+      # Joined in with "." right after =, <, >, IN (, LIMIT ... and no quote.
+      - patterns:
+          - pattern: $PRE . $X
+          - metavariable-regex:
+              metavariable: $PRE
+              regex: (?is).*(=|<|>|\bin\s*\(|\bvalues\s*\(|\blimit|\boffset|\bbetween|\band|,)\s*["]$
+          - focus-metavariable: $X
+      # Written inside a double-quoted string, again with no quote before it.
+      # Kept to one line: a text pattern cannot tell where a string starts,
+      # and allowed across lines it can join two different strings.
+      - pattern-regex: (?i)"[^"\n]*\b(where|and|or|set|limit|offset|in|values|having|on)\b[^"\n]*(=|<|>|\bin\s*\(|\blimit|\boffset)\s*\{?\$\w+[^"\n]*"

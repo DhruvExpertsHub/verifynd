@@ -22,16 +22,16 @@ copied into verifynd.
 
 ## Results by rule family
 
-### #1 SQL injection: `sqli-request-in-query`, `sqli-request-pasted-into-prepare`
+### #1 SQL injection: `sqli-request-in-query`, `sqli-request-pasted-into-prepare`, `sqli-escaped-value-unquoted`
 
 | DVWA page | Level | Expected | Result |
 |---|---|---|---|
 | SQL injection | low | flag | ✅ flagged (MySQL and SQLite code paths) |
-| SQL injection | medium | flag | ❌ missed: escaping used on an unquoted number (planned rule 1b) |
+| SQL injection | medium | flag | ✅ flagged by rule 1b: escaping used on an unquoted number (MySQL and SQLite paths) |
 | SQL injection | high | flag | ❌ missed: the value is stored in the session on another page; one-file rules cannot follow it |
 | SQL injection | impossible | quiet | ✅ quiet |
 | Blind SQL injection | low | flag | ✅ flagged |
-| Blind SQL injection | medium | flag | ✅ flagged on the SQLite path; the MySQL path is the same miss as above |
+| Blind SQL injection | medium | flag | ✅ flagged: SQLite path by rule 1a, MySQL path by rule 1b |
 | Blind SQL injection | high | flag | ✅ flagged (value from a cookie) |
 | Blind SQL injection | impossible | quiet | ✅ quiet |
 
@@ -42,9 +42,13 @@ place where a value was pasted into `prepare()`: the issue that fix addressed.
 **Changed because of this evaluation:** the first version flagged the
 recommended fix for column names (picking the column from a fixed list with
 the visitor's input as the key). Fixed with Opengrep's
-`taint_assume_safe_indexes` option, and kept as a test case.
+`taint_assume_safe_indexes` option, and kept as a test case. The first
+version of rule 1b let its text check run across line breaks, so it joined
+two unrelated strings and flagged 4 safe *impossible* pages (plus one
+duplicate). Fixed by keeping the check to one line; a value in a multi-line
+SQL string is now a documented gap.
 
-### #3 File upload: `upload-keeps-visitor-filename`, `upload-trusts-browser-type`
+### #3 File upload: `upload-keeps-visitor-filename`, `upload-trusts-browser-type`, `upload-without-extension-allowlist`
 
 | DVWA page | Level | Expected | Result |
 |---|---|---|---|
@@ -58,6 +62,14 @@ EduAdapt has no upload code.
 **Changed because of this evaluation:** the browser-type rule wrongly
 flagged the *impossible* page, whose `if` also checks the real image content
 but has an `else` branch. Fixed, and kept as a test case.
+
+Rule 3c (`upload-without-extension-allowlist`) on the same four pages: flags
+*low* (no check) and *medium* (only the browser's file type is checked), and
+stays quiet on *high* and *impossible*, which compare the extension with a
+fixed list. While testing it, all its test cases first sat in one file, and
+a check written for one case silenced the cases below it. That showed the
+rule treats any check earlier in the file as covering every later upload;
+kept deliberately (fewer false alarms, some misses) and documented.
 
 ### #4a Redirect without exit: `redirect-without-exit`
 
@@ -80,14 +92,34 @@ fixes: 0.
 printed in one step. Real code mostly stored the message in a variable first,
 so the two error rules were rewritten as taint rules.
 
+## All rules on all of DVWA (20 Dec 2026)
+
+All 13 rules on every DVWA page, not only the SQL injection and upload
+lessons: **45 findings, 43 real, 2 false alarms.**
+
+- **The 2 false alarms:** a page that only continues if the ID matches
+  `preg_match('/^\d+$/', ...)` (digits only), then puts it in SQL. Taint rules
+  do not understand "only continue if this check passes", so the digits-only
+  check is not seen. A known limit of the technique.
+- **Real findings outside the lessons they were built for:**
+  - `ini_set('display_errors', 1)` switched on in a page that is otherwise
+    the secure version of its lesson.
+  - SQL injection through the `X-Forwarded-For` request header, which the
+    browser can set freely, in the access-log query of the newer broken
+    access control pages. That lesson is about access control, so this
+    looks unintended.
+  - Database errors printed with `or die(mysqli_error(...))` on most pages.
+
 ## Running totals
 
-| | DVWA | EduAdapt |
-|---|---|---|
-| Pages or places that should be flagged | 10 | 10 |
-| Flagged | 8 | 10 |
-| False alarms (after fixes) | 0 | 0 |
-| False alarms found and fixed during development | 1 | 3 |
+| | DVWA: SQL injection and upload lessons | DVWA: all pages, all rules | EduAdapt |
+|---|---|---|---|
+| Pages or places that should be flagged | 10 | | 10 |
+| Flagged | 10 | | 10 |
+| Findings | | 45 | |
+| Real problems among them | | 43 | |
+| False alarms now | 0 | 2 | 0 |
+| False alarms found and fixed during development | 6 | | 3 |
 
 **Caveats.** These samples are small and were chosen by the author, and DVWA
 is built to be vulnerable, so these figures show the rules work as intended.

@@ -1,0 +1,74 @@
+# ------------------------------------------------------------------
+#  verifynd rule family #3c: upload with no extension allow-list.
+#  See docs/RULES.md#3-unrestricted-file-upload
+#
+#  An audit rule: it flags move_uploaded_file() unless an in_array(),
+#  preg_match() or comparison with a file extension appears around the
+#  upload or earlier in the code. Deliberately lenient: any such check
+#  earlier in the file counts, even for a different upload, and a check
+#  inside a helper in another file is not seen.
+# ------------------------------------------------------------------
+rules:
+  - id: upload-without-extension-allowlist
+    languages: [php]
+    severity: WARNING
+    message: >-
+      This upload is saved without checking the file's extension against a
+      fixed list of allowed ones (for example jpg, png, pdf). Without that,
+      someone can upload a .php file and run it on your server. Before saving,
+      check strtolower(pathinfo($name, PATHINFO_EXTENSION)) with
+      in_array($ext, ['jpg', 'png', 'pdf'], true) and stop if it is not
+      allowed. If the check lives in a helper in another file, confirm it by
+      hand.
+    metadata:
+      category: security
+      cwe: ["CWE-434: Unrestricted Upload of File with Dangerous Type"]
+      confidence: LOW
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 3
+      references:
+        - https://cwe.mitre.org/data/definitions/434.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+    patterns:
+      - pattern: move_uploaded_file(...)
+      # check by in_array: around the upload...
+      - pattern-not-inside: |
+          if (<... in_array(...) ...>) { ... }
+      - pattern-not-inside: |
+          if (<... in_array(...) ...>) { ... } else { ... }
+      # ...or before it (e.g. "if not allowed, stop").
+      - pattern-not-inside: |
+          if (<... in_array(...) ...>) { ... }
+          ...
+          move_uploaded_file(...);
+      # check by preg_match: around the upload...
+      - pattern-not-inside: |
+          if (<... preg_match(...) ...>) { ... }
+      - pattern-not-inside: |
+          if (<... preg_match(...) ...>) { ... } else { ... }
+      # ...or before it (e.g. "if not allowed, stop").
+      - pattern-not-inside: |
+          if (<... preg_match(...) ...>) { ... }
+          ...
+          move_uploaded_file(...);
+      # check by ext ==: around the upload...
+      - pattern-not-inside: |
+          if (<... $E == "=~/(?i)^\.?(jpe?g|png|gif|webp|bmp|pdf|docx?|xlsx?|pptx?|txt|csv|zip|mp3|mp4)$/" ...>) { ... }
+      - pattern-not-inside: |
+          if (<... $E == "=~/(?i)^\.?(jpe?g|png|gif|webp|bmp|pdf|docx?|xlsx?|pptx?|txt|csv|zip|mp3|mp4)$/" ...>) { ... } else { ... }
+      # ...or before it (e.g. "if not allowed, stop").
+      - pattern-not-inside: |
+          if (<... $E == "=~/(?i)^\.?(jpe?g|png|gif|webp|bmp|pdf|docx?|xlsx?|pptx?|txt|csv|zip|mp3|mp4)$/" ...>) { ... }
+          ...
+          move_uploaded_file(...);
+      # check by ext ===: around the upload...
+      - pattern-not-inside: |
+          if (<... $E === "=~/(?i)^\.?(jpe?g|png|gif|webp|bmp|pdf|docx?|xlsx?|pptx?|txt|csv|zip|mp3|mp4)$/" ...>) { ... }
+      - pattern-not-inside: |
+          if (<... $E === "=~/(?i)^\.?(jpe?g|png|gif|webp|bmp|pdf|docx?|xlsx?|pptx?|txt|csv|zip|mp3|mp4)$/" ...>) { ... } else { ... }
+      # ...or before it (e.g. "if not allowed, stop").
+      - pattern-not-inside: |
+          if (<... $E === "=~/(?i)^\.?(jpe?g|png|gif|webp|bmp|pdf|docx?|xlsx?|pptx?|txt|csv|zip|mp3|mp4)$/" ...>) { ... }
+          ...
+          move_uploaded_file(...);
