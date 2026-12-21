@@ -56,7 +56,7 @@ entry below is rated with that limit in mind.
 | # | Family | Tier | Severity | Kind | Expected reliability | Open rules today | Status |
 |---|---|---|---|---|---|---|---|
 | 1 | SQL injection in `mysqli` queries | 1 | ERROR | Taint | High | Partial | **Tested** |
-| 2 | Cross-site scripting (XSS) in PHP output | 1 | ERROR / WARNING | Taint | Medium–high | Partial | Planned |
+| 2 | Cross-site scripting (XSS) in PHP output | 1 | ERROR / WARNING | Taint | Medium–high | Partial | **Tested** |
 | 3 | Unrestricted file upload | 1 | ERROR | Taint + pattern | High | **None** | **Tested** |
 | 4 | Missing login/role check; redirect without `exit` | 1 | WARNING | Audit + pattern | Low–medium / high | **None** | **4a Tested** |
 | 5 | SQL identifier injection (`ORDER BY $_GET[...]`) | 1 | ERROR | Taint | High | Incidental | Planned |
@@ -142,23 +142,44 @@ one line so it cannot join two different strings).
 echo "Results for " . $_GET['q'];
 <?= $row['comment'] ?>                                   // stored, from the database
 <form action="<?php echo $_SERVER['PHP_SELF']; ?>">      // reflected via the URL path
-<input value='<?php echo htmlspecialchars($name); ?>'>   // single quotes not encoded
+$html .= "<pre>Hello {$name}</pre>";                     // built now, printed later
 ```
 **Safe version:** `htmlspecialchars($x, ENT_QUOTES, 'UTF-8')` at the
 moment of output. JSON endpoints send `Content-Type: application/json`
-and use `json_encode`.
+and use `json_encode`. (Since PHP 8.1, `htmlspecialchars($x)` encodes
+single quotes even without `ENT_QUOTES`, so a missing `ENT_QUOTES` is not
+flagged: it only matters on PHP 8.0 and older, which no longer get security
+fixes.)
 
-**How the rule finds it:** taint into `echo`, `print`, `printf` and
-`<?= ?>`. Reflected XSS (from the request) is `ERROR`. Stored XSS (from
-`mysqli_fetch_*` rows) is `WARNING`, because research tools raised more
-false alarms than real ones here ([Al Kassar et al., 2022][alkassar]).
-Files that send a JSON content type are not flagged.
+**How the rule finds it:** taint from the request (rule
+`xss-request-in-page`, `ERROR`) or from database rows (rule
+`xss-stored-value-in-page`, `WARNING`, because research tools raised more
+false alarms than real ones for stored XSS ([Al Kassar et al.,
+2022][alkassar])) to two kinds of place:
+
+- **printed:** `echo`, `print`, `printf` and `<?= ?>` (checked: Opengrep
+  treats `<?= $x ?>` like `echo $x;`);
+- **built into HTML to print later:** glued to a piece of HTML with `.`,
+  written inside a double-quoted HTML string (`"<td>{$x}</td>"`, also
+  across several lines), or filled into an HTML `sprintf` template. Real
+  code, including DVWA, mostly builds the page in a `$html` variable and
+  prints it elsewhere.
+
+`htmlspecialchars`, `htmlentities`, `highlight_string`, `json_encode` with
+`JSON_HEX_TAG`, number casts and `urlencode` count as made safe. A value
+picked from a fixed list with the visitor's input as the key is not the
+visitor's text. Files that send a JSON content type are not flagged. Values
+that come back out of the database or out of a command are left to the
+stored rule and to command injection (#5), so each problem is reported
+once. A block of HTML that was already reported and is then printed inside
+a bigger block is reported again (a *follow-on*); the report builder (P2)
+will group follow-ons under the first finding. Out of scope: XSS created
+in the browser by JavaScript (DOM XSS, e.g. `innerHTML`), which is not PHP.
 
 **Why second:** the most reported web weakness of 2025
 ([CWE Top 25][cwe25]) and the top bug-bounty finding
 ([HackerOne][h1]). It ranks below SQL injection because each finding
-usually does less damage. *To test by hand first:* whether Opengrep
-treats `<?= $x ?>` like `echo $x;`.
+usually does less damage.
 
 ### 3. Unrestricted file upload · CWE-434
 

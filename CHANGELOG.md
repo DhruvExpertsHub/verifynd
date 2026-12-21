@@ -6,6 +6,25 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 2026-12-21 — Rule family #2: cross-site scripting (XSS)
+
+**Added**
+- `rules/php/xss.yaml`: `xss-request-in-page` (`ERROR`) and
+  `xss-stored-value-in-page` (`WARNING`). Taint rules from request data,
+  or from database rows, to output: `echo`/`print`/`printf`/`<?= ?>`, and
+  HTML built in strings to print later (glued with `.`, written inside a
+  double-quoted HTML string, or an HTML `sprintf` template). JSON replies,
+  escaping functions, number casts and fixed-list lookups are not flagged.
+  19 must-flag and 9 must-not-flag test cases.
+
+**Changed**
+- `docs/RULES.md`: family #2 marked Tested; how the rule works; why a
+  missing `ENT_QUOTES` is not flagged on PHP 8.1 and newer.
+- `docs/EVALUATION.md`: XSS results on DVWA and EduAdapt; a full scan of
+  every DVWA page with all 15 rules (101 findings: 93 real, 6 false alarms,
+  2 follow-ons); corrected the 20 Dec count (47 findings, not 45); updated
+  totals.
+
 ### 2026-12-20 — Rules 1b and 3c: SQL injection and file upload complete
 
 **Added**

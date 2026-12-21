@@ -48,6 +48,49 @@ two unrelated strings and flagged 4 safe *impossible* pages (plus one
 duplicate). Fixed by keeping the check to one line; a value in a multi-line
 SQL string is now a documented gap.
 
+### #2 Cross-site scripting: `xss-request-in-page`, `xss-stored-value-in-page`
+
+| DVWA page | Level | Expected | Result |
+|---|---|---|---|
+| Reflected XSS | low | flag | ✅ flagged |
+| Reflected XSS | medium | flag | ✅ flagged: removing `<script>` first does not count as made safe |
+| Reflected XSS | high | flag | ✅ flagged: a pattern that strips `script` does not count either |
+| Reflected XSS | impossible | quiet | ✅ quiet (`htmlspecialchars`) |
+| Stored XSS | low, medium, high | flag | ✅ flagged where the guestbook is printed: one shared function for all levels (`dvwaGuestbook()`), with name and message reported separately |
+| Stored XSS | impossible | — | not scored: this level escapes the text *before saving* it, but the shared function still prints it raw, so the one finding above covers it |
+| DOM XSS | all | — | out of scope: the bug is in JavaScript, not PHP |
+
+EduAdapt: no findings on any of the three versions scanned. Its PHP mostly
+answers with JSON (8 places print database values; all send a JSON content
+type, which a test run without that exception confirmed). Its 7 PHP files
+that print HTML escape their output. Its XSS risk sits in the browser-side
+JavaScript, which these rules do not cover.
+
+**Changed because of this evaluation:**
+- The first version found HTML strings with a text pattern that could not
+  tell where a string starts and ends. On DVWA's
+  `or die('<pre>' . mysqli_error(...))` lines it read code as a string: 15
+  false alarms. Replaced with a check on one whole string at a time.
+- `highlight_string()` (which escapes what it shows) was not yet listed as
+  made safe; nor was `json_encode` with `JSON_HEX_TAG`, which was the one
+  EduAdapt finding (`teacher_question_bank.php`, already safe). Both added.
+- A page that picks a help document from a fixed list by the visitor's
+  choice was flagged; fixed as for SQL injection (`taint_assume_safe_indexes`).
+- Double reports removed: the visitor's text followed into a database query
+  and back out (now left to the stored rule), long joined strings reported
+  once per piece, and printed strings reported by two checks.
+- The output of a command the server ran (`shell_exec`) was treated as the
+  visitor's text: on the *impossible* command page, which only runs `ping`
+  on a checked address, that was a false alarm. Now left to command
+  injection (#5).
+- An attempt to stop follow-on reports by "stamping" finished HTML (taint
+  labels) was dropped: when finished HTML and fresh visitor text met in one
+  string, it hid the fresh text, which made it miss DVWA's view-source bug
+  below. Follow-ons are left to the report builder instead.
+- After the "one whole string" change, an HTML string glued to the output
+  of a function was missed (DVWA's `HTTP_HOST` line); fixed and kept as a
+  test case.
+
 ### #3 File upload: `upload-keeps-visitor-filename`, `upload-trusts-browser-type`, `upload-without-extension-allowlist`
 
 | DVWA page | Level | Expected | Result |
@@ -92,7 +135,51 @@ fixes: 0.
 printed in one step. Real code mostly stored the message in a variable first,
 so the two error rules were rewritten as taint rules.
 
-## All rules on all of DVWA (20 Dec 2026)
+## All rules on all of DVWA (21 Dec 2026)
+
+All 15 rules on every DVWA page: **101 findings: 93 real, 6 false alarms,
+2 follow-ons** (a real problem reported a second time where an
+already-reported block of HTML is printed again).
+
+**Correction:** the 20 Dec entry below said 45 findings for the 13 older
+rules. A re-run of the same 13 rule files on the same DVWA version gives
+47 (46 lines: the upload rule reports one line twice, once per comparison),
+still with the same 2 false alarms. The earlier count was 2 short.
+
+XSS (54 findings: 48 real, 4 false alarms, 2 follow-ons):
+
+- **The 4 false alarms:** three print database columns that can only hold a
+  number or a date (an ID, a login count, timestamps); the rule cannot know
+  a column's type, and the message says `(int)` is enough for such
+  columns. The fourth is the same digits-only check described below.
+- **Real findings outside the XSS lessons:**
+  - DVWA's own "view source" page, linked from every lesson, prints the
+    `id` and `security` values from the address bar unescaped in three
+    places, one inside a button's `onclick` code. When the `id` is not a
+    known lesson the page carries on anyway, so this is a working
+    reflected XSS. It is not one of DVWA's lessons.
+  - The API lesson pages put the page's own address into JavaScript code
+    unescaped (3 places), and four forms use `$_SERVER['PHP_SELF']` as
+    their `action`.
+  - Request headers the browser controls (`User-Agent`, `Referer`, `Host`,
+    `X-Forwarded-For`) printed on a file-inclusion page.
+  - The CAPTCHA pages put the new password back into hidden form fields
+    unescaped; the CSRF "test credentials" page prints the username.
+  - The broken access control pages print a role taken from a cookie and,
+    in the access log, the IP address taken from `X-Forwarded-For` (the
+    same header behind the SQL injection noted below).
+  - The auth-bypass lesson's user-data endpoint prints JSON without a JSON
+    content type, so a name containing HTML would run if the address is
+    opened directly.
+  - Several *impossible* (secure) pages print database values such as
+    names and avatars without escaping. Low risk in DVWA, where those
+    values come from its setup, but the same code is risky where visitors
+    can set them.
+
+DVWA asks people not to report bugs in its code (it is vulnerable on
+purpose), so these are recorded here only.
+
+### Earlier run: 13 rules (20 Dec 2026)
 
 All 13 rules on every DVWA page, not only the SQL injection and upload
 lessons: **45 findings, 43 real, 2 false alarms.**
@@ -112,14 +199,15 @@ lessons: **45 findings, 43 real, 2 false alarms.**
 
 ## Running totals
 
-| | DVWA: SQL injection and upload lessons | DVWA: all pages, all rules | EduAdapt |
+| | DVWA: SQL injection, upload and XSS lessons | DVWA: all pages, all rules | EduAdapt |
 |---|---|---|---|
-| Pages or places that should be flagged | 10 | | 10 |
-| Flagged | 10 | | 10 |
-| Findings | | 45 | |
-| Real problems among them | | 43 | |
-| False alarms now | 0 | 2 | 0 |
-| False alarms found and fixed during development | 6 | | 3 |
+| Pages or places that should be flagged | 14 | | 10 |
+| Flagged | 14 | | 10 |
+| Findings | | 101 | |
+| Real problems among them | | 93 | |
+| Follow-ons (a real problem reported again) | | 2 | |
+| False alarms now | 0 | 6 | 0 |
+| False alarms found and fixed during development | 24 | | 4 |
 
 **Caveats.** These samples are small and were chosen by the author, and DVWA
 is built to be vulnerable, so these figures show the rules work as intended.
