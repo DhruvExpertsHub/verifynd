@@ -58,13 +58,13 @@ SQL string is now a documented gap.
 | Reflected XSS | impossible | quiet | ✅ quiet (`htmlspecialchars`) |
 | Stored XSS | low, medium, high | flag | ✅ flagged where the guestbook is printed: one shared function for all levels (`dvwaGuestbook()`), with name and message reported separately |
 | Stored XSS | impossible | — | not scored: this level escapes the text *before saving* it, but the shared function still prints it raw, so the one finding above covers it |
-| DOM XSS | all | — | out of scope: the bug is in JavaScript, not PHP |
+| DOM XSS | all | — | not this rule: the bug is in JavaScript, not PHP (family #14) |
 
 EduAdapt: no findings on any of the three versions scanned. Its PHP mostly
 answers with JSON (8 places print database values; all send a JSON content
 type, which a test run without that exception confirmed). Its 7 PHP files
 that print HTML escape their output. Its XSS risk sits in the browser-side
-JavaScript, which these rules do not cover.
+JavaScript, which these rules do not cover (family #14 will).
 
 **Changed because of this evaluation:**
 - The first version found HTML strings with a text pattern that could not
@@ -82,7 +82,7 @@ JavaScript, which these rules do not cover.
 - The output of a command the server ran (`shell_exec`) was treated as the
   visitor's text: on the *impossible* command page, which only runs `ping`
   on a checked address, that was a false alarm. Now left to command
-  injection (#5).
+  injection (#7).
 - An attempt to stop follow-on reports by "stamping" finished HTML (taint
   labels) was dropped: when finished HTML and fresh visitor text met in one
   string, it hid the fresh text, which made it miss DVWA's view-source bug
@@ -120,6 +120,25 @@ EduAdapt: 28 redirects. The first version flagged 2 safe ones, where a single
 `exit` comes straight after a whole `if`/`else`. Fixed (and the nested shape
 added as a test case); now 0 findings.
 
+### #5 Column and table names: `sqli-escaped-value-as-name` (+ family #1 change)
+
+DVWA has no lesson that uses visitor input as a column or table name, and
+no such code: quiet, as expected. EduAdapt has one name built from a
+variable, `ORDER BY $order` in its review list, where `$order` is one of
+two fixed strings chosen with `?:`: quiet on all three versions. The rule
+is therefore checked mainly by its 17 test cases for now; outside projects
+(step P4) will test it on real code.
+
+Adding the `in_array()` / `array_key_exists()` check as cleaning to family
+#1 changed nothing on DVWA or EduAdapt: the same 101 and 0 / 9 / 10
+findings, line for line.
+
+**Changed because of this evaluation:** the first version required two
+SQL words in the string (`SELECT ... FROM`) and so missed `UPDATE $t SET`
+and queries built in pieces (`$sql .= " ORDER BY $sort"`). It also flagged
+`ORDER BY '$sort'`, which only sorts by a fixed text and cannot be
+injected. All fixed and kept as test cases.
+
 ### #8a Request fields turned into variables: `extract-from-request`, `request-fields-to-variables`
 
 EduAdapt: none present, none flagged.
@@ -138,7 +157,8 @@ so the two error rules were rewritten as taint rules.
 ## All rules on all of DVWA (21 Dec 2026)
 
 All 15 rules on every DVWA page: **101 findings: 93 real, 6 false alarms,
-2 follow-ons** (a real problem reported a second time where an
+2 follow-ons** (unchanged with rule 16, `sqli-escaped-value-as-name`,
+added later the same day) (a real problem reported a second time where an
 already-reported block of HTML is printed again).
 
 **Correction:** the 20 Dec entry below said 45 findings for the 13 older

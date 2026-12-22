@@ -69,7 +69,7 @@ rules:
           - pattern: rawurlencode(...)
           # Covered by other rules: values that come back out of the
           # database (xss-stored-value-in-page) or out of a command the
-          # server ran (command injection, family #5).
+          # server ran (command injection, family #7).
           - pattern: mysqli_fetch_assoc(...)
           - pattern: mysqli_fetch_array(...)
           - pattern: mysqli_fetch_row(...)

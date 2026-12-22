@@ -59,7 +59,7 @@ entry below is rated with that limit in mind.
 | 2 | Cross-site scripting (XSS) in PHP output | 1 | ERROR / WARNING | Taint | Medium–high | Partial | **Tested** |
 | 3 | Unrestricted file upload | 1 | ERROR | Taint + pattern | High | **None** | **Tested** |
 | 4 | Missing login/role check; redirect without `exit` | 1 | WARNING | Audit + pattern | Low–medium / high | **None** | **4a Tested** |
-| 5 | SQL identifier injection (`ORDER BY $_GET[...]`) | 1 | ERROR | Taint | High | Incidental | Planned |
+| 5 | SQL identifier injection (`ORDER BY $_GET[...]`) | 1 | ERROR | Taint | High | Incidental | **Tested** |
 | 6 | `include` / `require` built from input | 1 | ERROR | Taint | High | Yes | Planned |
 | 7 | Running code: `eval`, shell commands, `unserialize` | 1 | ERROR | Taint + pattern | High | Mostly | Planned |
 | 8 | Privilege from the browser: role in the form, `extract($_POST)` | 2 | ERROR | Taint + pattern | Medium–high | `extract` only | **8a Tested** |
@@ -170,11 +170,12 @@ false alarms than real ones for stored XSS ([Al Kassar et al.,
 picked from a fixed list with the visitor's input as the key is not the
 visitor's text. Files that send a JSON content type are not flagged. Values
 that come back out of the database or out of a command are left to the
-stored rule and to command injection (#5), so each problem is reported
+stored rule and to command injection (#7), so each problem is reported
 once. A block of HTML that was already reported and is then printed inside
 a bigger block is reported again (a *follow-on*); the report builder (P2)
-will group follow-ons under the first finding. Out of scope: XSS created
-in the browser by JavaScript (DOM XSS, e.g. `innerHTML`), which is not PHP.
+will group follow-ons under the first finding. Not covered here: XSS
+created in the browser by JavaScript (DOM XSS, e.g. `innerHTML`), which is
+not PHP; that is family #14.
 
 **Why second:** the most reported web weakness of 2025
 ([CWE Top 25][cwe25]) and the top bug-bounty finding
@@ -266,9 +267,29 @@ class of 2025 ([Patchstack][patchstack]).
 **Safe version:** look the column up in a fixed list:
 `$cols = ['date' => 'created_at', 'score' => 'score']; $col = $cols[$_GET['sort']] ?? 'created_at';`
 
-**How the rule finds it:** taint into the part of a SQL string that
-follows `ORDER BY`, `GROUP BY`, `FROM`, `INTO` or `UPDATE`. A lookup in a
-fixed array, `match` or `in_array(..., true)` counts as cleaning.
+**How the rule finds it:** in two parts, so each problem is reported once.
+
+- **Raw visitor input used as a name** (`ORDER BY " . $_GET['sort']`) is
+  already caught by family #1 (`sqli-request-in-query`, and
+  `sqli-request-pasted-into-prepare` for `prepare()`); their messages now
+  say that a name cannot be a `?` and must come from a fixed list.
+- **An escaped value used as a name** is the new rule,
+  `sqli-escaped-value-as-name`. Family #1 treats
+  `mysqli_real_escape_string()` as safe, which is right inside quotes but
+  wrong for a name, which has none (also inside backticks, which escaping
+  does not touch). It follows escaped values to the spot right after
+  `ORDER BY`, `GROUP BY`, `FROM`, `INTO`, `UPDATE`, `JOIN` or `TABLE`,
+  whether glued on with `.` or written inside the SQL string (also across
+  several lines), and points at the variable itself. Values after `LIMIT`,
+  `WHERE`, `SET` and so on are left to rule 1b.
+
+A lookup in a fixed array (`$cols[$key] ?? 'created_at'`) and `match`
+count as cleaning. So does checking the value with `in_array()` or
+`array_key_exists()` before use, in this rule and in family #1: after the
+check, the variable counts as safe. This is lenient (the rule cannot tell
+whether the code stops when the check fails), and it only works when the
+checked value is kept in a variable: checking `$_GET['sort']` and then
+reading `$_GET['sort']` again still raises a false alarm.
 
 **Why it ranks this high:** prepared statements **cannot** fix it, so a
 student who has learned them will believe the code is safe. 15 of 40

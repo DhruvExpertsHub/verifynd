@@ -1,0 +1,78 @@
+# ------------------------------------------------------------------
+#  verifynd rule family #5: SQL identifier injection (column and table
+#  names). See docs/RULES.md#5-sql-identifier-injection--cwe-89
+#
+#  Raw visitor input used as a name (ORDER BY $_GET['sort']) is already
+#  caught by sqli-request-in-query (family #1). This rule catches what
+#  that rule lets through on purpose: a value that was escaped with
+#  mysqli_real_escape_string() or addslashes(). Escaping only protects a
+#  value inside quotes. A column or table name has no quotes, so escaping
+#  does nothing there.
+# ------------------------------------------------------------------
+rules:
+  - id: sqli-escaped-value-as-name
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    options:
+      # $cols[$key] picks from the app's own list: only the list matters.
+      taint_assume_safe_indexes: true
+    message: >-
+      An escaped value is used as a column or table name (after ORDER BY,
+      GROUP BY, FROM, INTO, UPDATE or JOIN). Escaping only protects a value
+      that sits inside quotes, and a name has none, so someone can still add
+      their own SQL here, e.g. sort=(SELECT password FROM users LIMIT 1).
+      A prepared statement cannot help either: a ? can only stand for a
+      value, never a name. Pick the name from a fixed list instead:
+      $cols = ['date' => 'created_at', 'score' => 'score'];
+      $col = $cols[$_GET['sort']] ?? 'created_at';
+    metadata:
+      category: security
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 5
+      references:
+        - https://cwe.mitre.org/data/definitions/89.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+        - https://www.php.net/manual/en/mysqli.real-escape-string.php
+    pattern-sources:
+      # A value that has been escaped (the visitor's input, made safe for
+      # quotes only).
+      - pattern-either:
+          - pattern: mysqli_real_escape_string(...)
+          - pattern: mysqli_escape_string(...)
+          - pattern: $DB->real_escape_string(...)
+          - pattern: $DB->escape_string(...)
+          - pattern: addslashes(...)
+    pattern-sanitizers:
+      # Checked against a fixed list before use, e.g.
+      # if (!in_array($sort, ['date', 'score'], true)) exit;
+      - patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+          - focus-metavariable: $X
+        by-side-effect: true
+      # Numbers cannot carry SQL.
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: (int) $X
+    pattern-sinks:
+      # Glued on right after a name keyword: "... ORDER BY " . $sort
+      # (also "ORDER BY `" . $sort and "ORDER BY score " . $dir). Stops at
+      # LIMIT, WHERE, SET ...: values there belong to rule 1b.
+      - patterns:
+          - pattern: $PRE . $X
+          - metavariable-regex:
+              metavariable: $PRE
+              regex: (?is).*\b(order\s+by|group\s+by|from|into|update|join|table)\b(?:(?!\b(limit|offset|where|having|values|set|on)\b)[^"'=<>])*`?["']$
+          - focus-metavariable: $X
+      # Written inside the SQL string: "... ORDER BY $sort", "FROM `{$t}`".
+      # The string must start like SQL (SELECT, INSERT, UPDATE, ... or a
+      # piece such as " ORDER BY ..."), so "Message from $name" is not
+      # matched. Only the variable after the keyword is checked.
+      - patterns:
+          - pattern-regex: (?i)"(?=\s*(?:select|insert|update|delete|replace|with|order|group|from|join|left|right|inner)\b)[^"]*?\b(order\s+by|group\s+by|from|into|update|join|table)\b(?:(?!\b(limit|offset|where|having|values|set|on)\b)[^"'=<>$])*`?\{?(?P<VAR>\$\w+)
+          - focus-metavariable: $VAR

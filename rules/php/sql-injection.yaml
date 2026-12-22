@@ -17,7 +17,9 @@ rules:
       form or the address bar and change what the query does: log in as anyone
       (' OR 1=1 -- ), read other tables or delete data. Use a prepared
       statement: put a ? in the SQL and pass the value with bind_param(). For a
-      number, (int) $value is also safe.
+      number, (int) $value is also safe. A column or table name (after ORDER
+      BY, FROM ...) cannot be a ?: pick it from a fixed list instead, e.g.
+      $cols[$_GET['sort']] ?? 'created_at'.
     metadata:
       category: security
       cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
@@ -46,6 +48,16 @@ rules:
     # danger. Escaping counts here (it protects quoted values); escaping
     # used for an unquoted number is a separate, planned rule.
     pattern-sanitizers:
+      # Checked against a fixed list before use, e.g.
+      # if (!in_array($sort, ['date', 'score'], true)) exit;
+      # After the check, the variable counts as safe. Lenient on purpose:
+      # the rule cannot tell whether the code stops when the check fails.
+      - patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+          - focus-metavariable: $X
+        by-side-effect: true
       - pattern-either:
           - pattern: intval(...)
           - pattern: floatval(...)
@@ -117,6 +129,16 @@ rules:
     # danger. Escaping counts here (it protects quoted values); escaping
     # used for an unquoted number is a separate, planned rule.
     pattern-sanitizers:
+      # Checked against a fixed list before use, e.g.
+      # if (!in_array($sort, ['date', 'score'], true)) exit;
+      # After the check, the variable counts as safe. Lenient on purpose:
+      # the rule cannot tell whether the code stops when the check fails.
+      - patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+          - focus-metavariable: $X
+        by-side-effect: true
       - pattern-either:
           - pattern: intval(...)
           - pattern: floatval(...)

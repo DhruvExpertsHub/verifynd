@@ -78,3 +78,49 @@ $cols = ['date' => 'created_at', 'score' => 'score'];
 $col = $cols[$_GET['sort'] ?? 'date'] ?? 'created_at';
 // ok: sqli-request-pasted-into-prepare
 $stmt = $conn->prepare("SELECT * FROM results ORDER BY $col");
+
+// ---------- Column and table names (family #5) ----------
+// A checked list before use counts as safe (in_array / array_key_exists).
+function names_raw_sort($conn) {
+    // ruleid: sqli-request-in-query
+    $res = mysqli_query($conn, "SELECT * FROM results ORDER BY " . $_GET['sort']);
+}
+function names_guard_sort($conn) {
+    $sort = $_GET['sort'];
+    if (!in_array($sort, ['date', 'score'], true)) { exit; }
+    // ok: sqli-request-in-query
+    $res = mysqli_query($conn, "SELECT * FROM results ORDER BY $sort");
+}
+function names_guard_key($conn) {
+    $cols = ['date' => 'created_at', 'score' => 'score'];
+    $sort = $_GET['sort'];
+    if (!array_key_exists($sort, $cols)) { die('bad'); }
+    // ok: sqli-request-in-query
+    $res = mysqli_query($conn, "SELECT * FROM results ORDER BY " . $sort);
+}
+function names_guard_direct_reuse($conn) {
+    if (!in_array($_GET['sort'], ['date', 'score'], true)) { exit; }
+    // Known false alarm: each new read of $_GET counts as fresh visitor text.
+    // todook: sqli-request-in-query
+    $res = mysqli_query($conn, "SELECT * FROM results ORDER BY " . $_GET['sort']);
+}
+function names_lookup_sort($conn) {
+    $cols = ['date' => 'created_at', 'score' => 'score'];
+    $col = $cols[$_GET['sort']] ?? 'created_at';
+    // ok: sqli-request-in-query
+    $res = mysqli_query($conn, "SELECT * FROM results ORDER BY $col");
+}
+function names_match_sort($conn) {
+    $col = match ($_GET['sort'] ?? '') {
+        'score' => 'score',
+        default => 'created_at',
+    };
+    // ok: sqli-request-in-query
+    $res = mysqli_query($conn, "SELECT * FROM results ORDER BY $col");
+}
+function names_guard_prepare($conn) {
+    $dir = $_GET['dir'];
+    if (!in_array($dir, ['ASC', 'DESC'], true)) { $dir = 'ASC'; }
+    // ok: sqli-request-pasted-into-prepare
+    $stmt = $conn->prepare("SELECT * FROM results WHERE user_id = ? ORDER BY score $dir");
+}

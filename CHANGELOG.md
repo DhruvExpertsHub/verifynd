@@ -6,6 +6,27 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 2026-12-22 — Rule family #5: column and table names in SQL
+
+**Added**
+- `rules/php/sql-identifier.yaml`: `sqli-escaped-value-as-name` (family
+  #5): a value escaped with `mysqli_real_escape_string()` or `addslashes()`
+  used as a column or table name (after `ORDER BY`, `GROUP BY`, `FROM`,
+  `INTO`, `UPDATE`, `JOIN`), where escaping does nothing. 17 test cases.
+
+**Changed**
+- `rules/php/sql-injection.yaml`: checking a value with `in_array()` or
+  `array_key_exists()` before use now counts as cleaning (this was a false
+  alarm on the recommended fix); the message says a column or table name
+  must come from a fixed list. 7 new test cases.
+- `docs/RULES.md`: family #5 marked Tested, with how it splits the work
+  with family #1.
+- `docs/EVALUATION.md`: results for family #5.
+
+**Fixed**
+- The XSS rule, `docs/RULES.md` and `docs/EVALUATION.md` called command
+  injection family #5; it is #7. JavaScript XSS now points to family #14.
+
 ### 2026-12-21 — Rule family #2: cross-site scripting (XSS)
 
 **Added**
