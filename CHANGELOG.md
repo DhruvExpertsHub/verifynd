@@ -6,6 +6,18 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 2026-12-22 — Rule family #6: include and require built from input
+
+**Added**
+- `rules/php/file-include.yaml`: `include-path-from-request` (`ERROR`), the
+  visitor's value used as the path of an `include`/`require`; and
+  `include-path-not-set-here` (`WARNING`, audit), an include whose path
+  variable is never set in the same file. 25 test cases.
+
+**Changed**
+- `docs/RULES.md`: family #6 marked Tested.
+- `docs/EVALUATION.md`: results for family #6; updated totals.
+
 ### 2026-12-22 — Rule family #5: column and table names in SQL
 
 **Added**

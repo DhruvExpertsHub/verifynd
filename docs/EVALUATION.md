@@ -139,6 +139,29 @@ and queries built in pieces (`$sql .= " ORDER BY $sort"`). It also flagged
 `ORDER BY '$sort'`, which only sorts by a fixed text and cannot be
 injected. All fixed and kept as test cases.
 
+### #6 Include paths: `include-path-from-request`, `include-path-not-set-here`
+
+DVWA's file inclusion lesson reads the visitor's value in one file
+(`source/low.php` and so on) and runs `include($file)` in another
+(`index.php`). One-file rules cannot follow that, so
+`include-path-from-request` finds **nothing** on DVWA as it is. The audit
+rule was added because of this, and it flags that `include($file)` line:
+its only finding on all of DVWA. All four levels share the line, so it
+cannot tell the vulnerable levels from the safe one.
+
+To check the first rule on the lesson's own logic, each level was pasted
+into a scratch copy of `index.php` where that file is loaded:
+
+| File inclusion, joined into one file | Expected | Result |
+|---|---|---|
+| low | flag | ✅ flagged |
+| medium | flag | ✅ flagged: removing `../` and `http://` is not enough |
+| high | flag | ✅ flagged: `fnmatch("file*", ...)` still allows `file://` paths |
+| impossible | quiet | ✅ quiet (`in_array` with a fixed list) |
+
+EduAdapt: quiet on all three versions; none of its includes has a variable
+in the path. All other findings are unchanged on both projects.
+
 ### #8a Request fields turned into variables: `extract-from-request`, `request-fields-to-variables`
 
 EduAdapt: none present, none flagged.
@@ -158,7 +181,8 @@ so the two error rules were rewritten as taint rules.
 
 All 15 rules on every DVWA page: **101 findings: 93 real, 6 false alarms,
 2 follow-ons** (unchanged with rule 16, `sqli-escaped-value-as-name`,
-added later the same day) (a real problem reported a second time where an
+added later the same day; 102 and 94 real since 22 Dec, when rule 18,
+`include-path-not-set-here`, added one) (a real problem reported a second time where an
 already-reported block of HTML is printed again).
 
 **Correction:** the 20 Dec entry below said 45 findings for the 13 older
@@ -219,12 +243,12 @@ lessons: **45 findings, 43 real, 2 false alarms.**
 
 ## Running totals
 
-| | DVWA: SQL injection, upload and XSS lessons | DVWA: all pages, all rules | EduAdapt |
+| | DVWA: SQL injection, upload, XSS and file inclusion lessons | DVWA: all pages, all rules | EduAdapt |
 |---|---|---|---|
-| Pages or places that should be flagged | 14 | | 10 |
-| Flagged | 14 | | 10 |
-| Findings | | 101 | |
-| Real problems among them | | 93 | |
+| Pages or places that should be flagged | 15 | | 10 |
+| Flagged | 15 | | 10 |
+| Findings | | 102 | |
+| Real problems among them | | 94 | |
 | Follow-ons (a real problem reported again) | | 2 | |
 | False alarms now | 0 | 6 | 0 |
 | False alarms found and fixed during development | 24 | | 4 |

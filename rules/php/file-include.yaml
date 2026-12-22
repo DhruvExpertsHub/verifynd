@@ -1,0 +1,201 @@
+# ------------------------------------------------------------------
+#  verifynd rule family #6: include / require built from input.
+#  See docs/RULES.md#6-include--require-built-from-input--cwe-98
+#
+#  include-path-from-request   follows the visitor's value to the include
+#                              inside one file.
+#  include-path-not-set-here   (audit) an include whose path variable is
+#                              never set in the same file, so the rule
+#                              above cannot see where it comes from.
+# ------------------------------------------------------------------
+rules:
+  - id: include-path-from-request
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    options:
+      # $pages[$_GET['page']] picks from the app's own list: safe.
+      taint_assume_safe_indexes: true
+    message: >-
+      The visitor chooses which file this include/require loads, and PHP runs
+      whatever is in that file. With ../ in the address they can open private
+      files, or run a file they uploaded earlier. Pick the file from a fixed
+      list instead:
+      $pages = ['home' => 'home.php', 'quiz' => 'quiz.php'];
+      include $pages[$_GET['page'] ?? 'home'] ?? 'home.php';
+      Removing "../" from the text, adding ".php" at the end, or file_exists()
+      is not enough.
+    metadata:
+      category: security
+      cwe: ["CWE-98: Improper Control of Filename for Include/Require Statement in PHP Program ('PHP Remote File Inclusion')"]
+      confidence: HIGH
+      likelihood: HIGH
+      impact: HIGH
+      verifynd-family: 6
+      references:
+        - https://cwe.mitre.org/data/definitions/98.html
+        - https://www.php.net/manual/en/function.include.php
+    pattern-sources:
+      # Visitor input, unless that same field was already checked against a
+      # list: if (in_array($_GET['page'], $allowed)) { include ... }
+      - pattern-either:
+          - patterns:
+              - pattern: $_GET[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_GET[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_GET[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_GET[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_GET[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_GET[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_GET[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_GET
+              - pattern-not-inside: $_GET[...]
+          - patterns:
+              - pattern: $_POST[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_POST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_POST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_POST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_POST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_POST[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_POST[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_POST
+              - pattern-not-inside: $_POST[...]
+          - patterns:
+              - pattern: $_REQUEST[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_REQUEST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_REQUEST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_REQUEST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_REQUEST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_REQUEST[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_REQUEST[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_REQUEST
+              - pattern-not-inside: $_REQUEST[...]
+          - patterns:
+              - pattern: $_COOKIE[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_COOKIE[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_COOKIE[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_COOKIE[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_COOKIE[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_COOKIE[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_COOKIE[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_COOKIE
+              - pattern-not-inside: $_COOKIE[...]
+          - pattern: filter_input(...)
+          - patterns:
+              - pattern: $_SERVER[$KEY]
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
+    pattern-sanitizers:
+      # A variable checked against a fixed list, or against "letters and
+      # digits only" (no dots or slashes, so no way out of the folder).
+      # Lenient: the rule cannot tell whether the code stops on failure.
+      - patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+              - pattern: ctype_alnum($X)
+              - pattern: ctype_alpha($X)
+              - pattern: ctype_digit($X)
+              - patterns:
+                  - pattern: preg_match($RE, $X, ...)
+                  - metavariable-regex:
+                      metavariable: $RE
+                      regex: ^['"]([/#~])\^(\[[\w\\-]+\]|\\w|\\d)(\+|\{[\d,]+\})\$\1[iD]*['"]$
+          - focus-metavariable: $X
+        by-side-effect: true
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: (int) $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: include $F
+              - pattern: include_once $F
+              - pattern: require $F
+              - pattern: require_once $F
+          - focus-metavariable: $F
+
+  - id: include-path-not-set-here
+    languages: [php]
+    severity: WARNING
+    message: >-
+      This include/require loads the file named in a variable that is never
+      set in this file. Check where the value comes from: if any part of it is
+      the visitor's input, they choose which file PHP runs. The value should
+      come from a fixed list of file names.
+    metadata:
+      category: security
+      cwe: ["CWE-98: Improper Control of Filename for Include/Require Statement in PHP Program ('PHP Remote File Inclusion')"]
+      confidence: LOW
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 6
+      verifynd-kind: audit
+      references:
+        - https://cwe.mitre.org/data/definitions/98.html
+        - https://www.php.net/manual/en/function.include.php
+    patterns:
+      - pattern-either:
+          - pattern: include $F
+          - pattern: include_once $F
+          - pattern: require $F
+          - pattern: require_once $F
+      # The whole path is one plain variable.
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^\$[A-Za-z_]\w*$
+      # Set earlier in the file, or by a loop over a list.
+      - pattern-not-inside: |
+          $F = $V;
+          ...
+      - pattern-not-inside: |
+          foreach ($L as $F) { ... }
+      - pattern-not-inside: |
+          foreach ($L as $K => $F) { ... }
+      # Set inside an if or a switch before the include.
+      - pattern-not-inside: |
+          if (...) { ... $F = $V; ... } else { ... }
+          ...
+      - pattern-not-inside: |
+          if (...) { ... $F = $V; ... }
+          ...
+      - pattern-not-inside: |
+          switch ($S) { ... case $C: ... $F = $V; ... }
+          ...
+      - focus-metavariable: $F

@@ -60,7 +60,7 @@ entry below is rated with that limit in mind.
 | 3 | Unrestricted file upload | 1 | ERROR | Taint + pattern | High | **None** | **Tested** |
 | 4 | Missing login/role check; redirect without `exit` | 1 | WARNING | Audit + pattern | Low–medium / high | **None** | **4a Tested** |
 | 5 | SQL identifier injection (`ORDER BY $_GET[...]`) | 1 | ERROR | Taint | High | Incidental | **Tested** |
-| 6 | `include` / `require` built from input | 1 | ERROR | Taint | High | Yes | Planned |
+| 6 | `include` / `require` built from input | 1 | ERROR / WARNING | Taint + audit | High / medium | Yes | **Tested** |
 | 7 | Running code: `eval`, shell commands, `unserialize` | 1 | ERROR | Taint + pattern | High | Mostly | Planned |
 | 8 | Privilege from the browser: role in the form, `extract($_POST)` | 2 | ERROR | Taint + pattern | Medium–high | `extract` only | **8a Tested** |
 | 9 | IDOR: trusting `user_id` / `student_id` from the request | 2 | WARNING | Audit | Low–medium | **None** | Planned |
@@ -303,8 +303,23 @@ SQL injection CVEs ([Dennis et al.][dennis]).
 **Safe version:** `in_array($_GET['page'], ['home','about','quiz'], true)`
 before including, with a default page otherwise.
 
-**How the rule finds it:** taint into `include`, `include_once`,
-`require`, `require_once`. `basename()` alone is not treated as enough.
+**How the rule finds it:** two rules for `include`, `include_once`,
+`require` and `require_once`.
+
+- `include-path-from-request` (`ERROR`) follows the visitor's value to the
+  include inside one file. Checking it with `in_array()` or
+  `array_key_exists()`, picking from a fixed array, or allowing only
+  letters, digits, `_` and `-` (`ctype_alnum()`, or a `preg_match()` that
+  covers the whole text) counts as safe. Removing `../`, adding `.php`,
+  `file_exists()`, `fnmatch()` and `basename()` alone do not.
+- `include-path-not-set-here` (`WARNING`, audit) flags an include whose
+  whole path is one variable that is never set in that file. The value
+  comes from another file, which one-file rules cannot follow, so a person
+  has to check it. Expect it on template helpers such as
+  `function render($view) { require $view; }`.
+
+As in #5, a check counts as safe even if the code does not stop when it
+fails.
 
 **Why here:** the largest number of confirmed bugs in a study of 1,854
 popular PHP projects: 100 of 455 inspected includes
