@@ -177,6 +177,15 @@ fixes: 0.
 printed in one step. Real code mostly stored the message in a variable first,
 so the two error rules were rewritten as taint rules.
 
+### Visitor input read with `filter_input()` (22 Dec 2026)
+
+Neither DVWA nor EduAdapt uses `filter_input()`, so this gap was found by
+reading the rules, not by a scan. Running the 16 new test cases against the
+rules as they were gave 8 misses (3 SQL in a query, 1 in `prepare()`, 3 XSS,
+1 `extract()`) and 2 false alarms (a number filter before an `include`, and
+an HTML-encoding filter before `echo`). All pass now, and every finding on
+both projects is unchanged.
+
 ## All rules on all of DVWA (21 Dec 2026)
 
 All 15 rules on every DVWA page: **101 findings: 93 real, 6 false alarms,

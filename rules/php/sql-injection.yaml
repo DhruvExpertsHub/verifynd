@@ -34,6 +34,24 @@ rules:
     pattern-sources:
       - pattern-either:
           - pattern: $_GET
+          # The same visitor input, read with filter_input().
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, ...)
+                  - pattern: filter_input_array($TYPE)
+                  - patterns:
+                      - pattern: filter_input_array($TYPE, $FILTER, ...)
+                      - metavariable-regex:
+                          metavariable: $FILTER
+                          regex: ^FILTER_\w+$
+              - metavariable-regex:
+                  metavariable: $TYPE
+                  regex: ^INPUT_(GET|POST|COOKIE)$
+          - patterns:
+              - pattern: filter_input(INPUT_SERVER, $KEY, ...)
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
           - pattern: $_POST
           - pattern: $_REQUEST
           - pattern: $_COOKIE
@@ -59,13 +77,20 @@ rules:
           - focus-metavariable: $X
         by-side-effect: true
       - pattern-either:
+          # PHP filters that only let a number, yes/no or IP address through.
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, $NAME, $FILTER, ...)
+                  - pattern: filter_input_array($TYPE, $FILTER, ...)
+                  - pattern: filter_var($X, $FILTER, ...)
+              - metavariable-regex:
+                  metavariable: $FILTER
+                  regex: ^FILTER_(VALIDATE_(INT|FLOAT|BOOL|BOOLEAN|IP)|SANITIZE_NUMBER_(INT|FLOAT))$
           - pattern: intval(...)
           - pattern: floatval(...)
           - pattern: (int) $X
           - pattern: (float) $X
           - pattern: (bool) $X
-          - pattern: filter_var($X, FILTER_VALIDATE_INT, ...)
-          - pattern: filter_var($X, FILTER_VALIDATE_FLOAT, ...)
           - pattern: mysqli_real_escape_string(...)
           - pattern: $DB->real_escape_string(...)
           - pattern: isset(...)
@@ -115,6 +140,24 @@ rules:
     pattern-sources:
       - pattern-either:
           - pattern: $_GET
+          # The same visitor input, read with filter_input().
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, ...)
+                  - pattern: filter_input_array($TYPE)
+                  - patterns:
+                      - pattern: filter_input_array($TYPE, $FILTER, ...)
+                      - metavariable-regex:
+                          metavariable: $FILTER
+                          regex: ^FILTER_\w+$
+              - metavariable-regex:
+                  metavariable: $TYPE
+                  regex: ^INPUT_(GET|POST|COOKIE)$
+          - patterns:
+              - pattern: filter_input(INPUT_SERVER, $KEY, ...)
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
           - pattern: $_POST
           - pattern: $_REQUEST
           - pattern: $_COOKIE
@@ -140,13 +183,20 @@ rules:
           - focus-metavariable: $X
         by-side-effect: true
       - pattern-either:
+          # PHP filters that only let a number, yes/no or IP address through.
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, $NAME, $FILTER, ...)
+                  - pattern: filter_input_array($TYPE, $FILTER, ...)
+                  - pattern: filter_var($X, $FILTER, ...)
+              - metavariable-regex:
+                  metavariable: $FILTER
+                  regex: ^FILTER_(VALIDATE_(INT|FLOAT|BOOL|BOOLEAN|IP)|SANITIZE_NUMBER_(INT|FLOAT))$
           - pattern: intval(...)
           - pattern: floatval(...)
           - pattern: (int) $X
           - pattern: (float) $X
           - pattern: (bool) $X
-          - pattern: filter_var($X, FILTER_VALIDATE_INT, ...)
-          - pattern: filter_var($X, FILTER_VALIDATE_FLOAT, ...)
           - pattern: mysqli_real_escape_string(...)
           - pattern: $DB->real_escape_string(...)
           - pattern: isset(...)

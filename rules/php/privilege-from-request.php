@@ -47,3 +47,6 @@ foreach ($defaults as $key => $value) {
     // ok: request-fields-to-variables
     $$key = $value;
 }
+
+// ruleid: extract-from-request
+extract(filter_input_array(INPUT_POST));

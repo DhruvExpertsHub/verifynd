@@ -62,6 +62,11 @@ function with_filter_input() {
     include $page . '.php';
 }
 
+function filter_input_number() {
+    $n = filter_input(INPUT_GET, 'n', FILTER_VALIDATE_INT);
+    // ok: include-path-from-request
+    include "lessons/$n.php";
+}
 function fixed_name() {
     // ok: include-path-from-request, include-path-not-set-here
     require_once __DIR__ . '/config.php';

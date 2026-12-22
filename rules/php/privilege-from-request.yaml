@@ -25,6 +25,7 @@ rules:
         - https://www.php.net/manual/en/function.extract.php
     pattern-either:
       - pattern: extract($_GET, ...)
+      - pattern: extract(filter_input_array(...), ...)
       - pattern: extract($_POST, ...)
       - pattern: extract($_REQUEST, ...)
       - pattern: extract($_COOKIE, ...)

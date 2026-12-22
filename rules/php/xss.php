@@ -122,6 +122,24 @@ $page['body'] .= "Hosted at: <em>{$_SERVER['HTTP_HOST']}</em> <li>" . link_to('h
 // ruleid: xss-request-in-page
 echo "<p>Hi {$_GET['n']}</p>";
 
+// Visitor input read with filter_input(). With no filter named, PHP
+// changes nothing.
+// ruleid: xss-request-in-page
+echo "<p>" . filter_input(INPUT_GET, 'q') . "</p>";
+$fi_all = filter_input_array(INPUT_POST);
+// ruleid: xss-request-in-page
+echo $fi_all['note'];
+$fi_url = filter_input(INPUT_GET, 'url', FILTER_SANITIZE_URL);
+// ruleid: xss-request-in-page
+echo "<p>$fi_url</p>";
+$fi_page = filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT);
+// ok: xss-request-in-page
+echo "<p>Page $fi_page</p>";
+// ok: xss-request-in-page
+echo "<p>" . filter_input(INPUT_GET, 'q', FILTER_SANITIZE_FULL_SPECIAL_CHARS) . "</p>";
+// ok: xss-request-in-page
+echo filter_var($_GET['q'], FILTER_SANITIZE_SPECIAL_CHARS);
+
 // ---------- xss-stored-value-in-page ----------
 
 $res = mysqli_query($conn, "SELECT name, comment FROM guestbook");

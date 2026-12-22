@@ -6,6 +6,23 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 2026-12-22 — Visitor input read with filter_input()
+
+**Fixed**
+- The SQL injection and XSS rules missed visitor input read with
+  `filter_input()` or `filter_input_array()`; `extract-from-request` missed
+  `extract(filter_input_array(...))`.
+- False alarms: `include-path-from-request` flagged `filter_input()` with a
+  number filter, and `xss-request-in-page` flagged `filter_var()` with an
+  HTML-encoding filter. Both now count as safe.
+
+**Added**
+- 16 test cases for the above.
+
+**Changed**
+- `docs/RULES.md`: which PHP filters count as safe, and where.
+- `docs/EVALUATION.md`: what the rules missed before this fix.
+
 ### 2026-12-22 — Rule family #6: include and require built from input
 
 **Added**

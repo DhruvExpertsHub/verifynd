@@ -51,6 +51,17 @@ data between functions inside that file, but not into files pulled in with
 `include`/`require` ([Opengrep intrafile tainting][og-intrafile]). Every
 entry below is rated with that limit in mind.
 
+**Visitor input read with `filter_input()`** counts the same as `$_GET`,
+`$_POST` and `$_COOKIE` in families #1, #2 and #6, and
+`extract(filter_input_array(...))` in #8. What the filter does decides
+whether the result is safe: with no filter named, PHP changes nothing.
+Number, yes/no and IP address filters are safe everywhere. Filters that
+encode HTML characters (`FILTER_SANITIZE_SPECIAL_CHARS` and similar) are
+safe for XSS only. `FILTER_VALIDATE_EMAIL` and `FILTER_SANITIZE_URL` are not
+treated as safe: an email address may contain `'`, and a URL may contain
+`<`. Known gap: `filter_input_array()` with a separate filter per field is
+not followed.
+
 ## The list at a glance
 
 | # | Family | Tier | Severity | Kind | Expected reliability | Open rules today | Status |
@@ -100,8 +111,8 @@ $stmt = $conn->prepare("SELECT * FROM t WHERE name = '$name'");   // prepare() m
 `$_COOKIE` and visitor-controlled `$_SERVER` keys into `mysqli_query`,
 `mysqli_multi_query`, `mysqli_real_query`, `->query()`, `->multi_query()`,
 and into the SQL text given to `prepare()` / `mysqli_prepare()`.
-`intval`, `(int)`/`(float)` casts and `filter_var(..., FILTER_VALIDATE_INT)`
-count as cleaning. A separate audit sub-rule flags
+`intval`, `(int)`/`(float)` casts and number filters such as
+`filter_var(..., FILTER_VALIDATE_INT)` count as cleaning. A separate audit sub-rule flags
 `mysqli_real_escape_string` used in an *unquoted* number position
 (`WHERE id=$id`), where escaping does nothing.
 

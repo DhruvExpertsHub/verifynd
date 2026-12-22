@@ -124,3 +124,47 @@ function names_guard_prepare($conn) {
     // ok: sqli-request-pasted-into-prepare
     $stmt = $conn->prepare("SELECT * FROM results WHERE user_id = ? ORDER BY score $dir");
 }
+
+// ---------- Visitor input read with filter_input() ----------
+function fi_plain($conn) {
+    $name = filter_input(INPUT_POST, 'name');
+    // ruleid: sqli-request-in-query
+    mysqli_query($conn, "SELECT * FROM users WHERE name = '$name'");
+}
+function fi_array($conn) {
+    $in = filter_input_array(INPUT_POST);
+    // ruleid: sqli-request-in-query
+    mysqli_query($conn, "SELECT * FROM users WHERE name = '" . $in['name'] . "'");
+}
+function fi_header($conn) {
+    $ua = filter_input(INPUT_SERVER, 'HTTP_USER_AGENT');
+    // ruleid: sqli-request-pasted-into-prepare
+    $stmt = $conn->prepare("INSERT INTO log (agent) VALUES ('$ua')");
+}
+function fi_email_is_not_enough($conn) {
+    // An email address may contain a single quote: o'neil@example.com
+    $email = filter_input(INPUT_POST, 'email', FILTER_VALIDATE_EMAIL);
+    // ruleid: sqli-request-in-query
+    mysqli_query($conn, "SELECT * FROM users WHERE email = '$email'");
+}
+function fi_number($conn) {
+    $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
+    // ok: sqli-request-in-query
+    mysqli_query($conn, "SELECT * FROM users WHERE id = $id");
+}
+function fi_number_options($conn) {
+    $n = filter_input(INPUT_GET, 'n', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    // ok: sqli-request-pasted-into-prepare
+    $stmt = $conn->prepare("SELECT * FROM results LIMIT $n");
+}
+function fi_server_own($conn) {
+    $host = filter_input(INPUT_SERVER, 'SERVER_NAME');
+    // ok: sqli-request-in-query
+    mysqli_query($conn, "SELECT * FROM sites WHERE host = '$host'");
+}
+function fi_bound($conn) {
+    $name = filter_input(INPUT_POST, 'name');
+    // ok: sqli-request-pasted-into-prepare
+    $stmt = $conn->prepare("SELECT * FROM users WHERE name = ?");
+    $stmt->bind_param('s', $name);
+}
