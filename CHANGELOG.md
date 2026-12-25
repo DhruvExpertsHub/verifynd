@@ -6,6 +6,19 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 2026-12-25 — Rule family #7: running code the visitor sent
+
+**Added**
+- `rules/php/run-code.yaml`, three rules, all `ERROR`:
+  `shell-command-from-request` (visitor input in a server command),
+  `code-from-request` (visitor input run with `eval()`, or used as the name
+  of the function to call) and `unserialize-from-request` (visitor input
+  turned back into PHP objects). 36 test cases.
+
+**Changed**
+- `docs/RULES.md`: family #7 marked Tested; why `assert()` is not covered.
+- `docs/EVALUATION.md`: results for family #7; updated totals.
+
 ### 2026-12-22 — Visitor input read with filter_input()
 
 **Fixed**

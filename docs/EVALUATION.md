@@ -162,6 +162,37 @@ into a scratch copy of `index.php` where that file is loaded:
 EduAdapt: quiet on all three versions; none of its includes has a variable
 in the path. All other findings are unchanged on both projects.
 
+### #7 Running code: `shell-command-from-request`, `code-from-request`, `unserialize-from-request`
+
+| DVWA page | Level | Expected | Result |
+|---|---|---|---|
+| Command injection | low | flag | ✅ flagged |
+| Command injection | medium | flag | ✅ flagged: removing `&&` and `;` is not enough |
+| Command injection | high | flag | ✅ flagged: a longer list of removed characters is not enough either |
+| Command injection | impossible | quiet | ✅ quiet: all four parts of the address are checked as numbers |
+| API, health check | high | flag | ✅ flagged: the address to ping comes from a JSON request body |
+
+Each command injection level is reported twice, once for its Windows
+command and once for its Linux command.
+
+Outside those lessons, `code-from-request` flags two lines in DVWA's own
+help page (`view_help.php`). It builds a file path from the address bar,
+reads that file and runs it with `eval()`, so the visitor influences which
+file is run as code.
+
+`unserialize-from-request` finds nothing: neither project uses
+`unserialize()`. It is checked by its 7 test cases only. EduAdapt: quiet on
+all three versions.
+
+**Changed because of this evaluation:**
+- The first version treated the function name in
+  `file_get_contents('php://input')` as something the visitor chose. That
+  was a false alarm in 12 EduAdapt files and on 15 DVWA lines. The check now
+  only looks at names held in a variable.
+- The *impossible* ping page was flagged twice. A first fix let one checked
+  piece clear the whole list and still did not work; the final one checks
+  piece by piece, and flags a list where only some pieces were checked.
+
 ### #8a Request fields turned into variables: `extract-from-request`, `request-fields-to-variables`
 
 EduAdapt: none present, none flagged.
@@ -189,10 +220,16 @@ both projects is unchanged.
 ## All rules on all of DVWA (21 Dec 2026)
 
 All 15 rules on every DVWA page: **101 findings: 93 real, 6 false alarms,
-2 follow-ons** (unchanged with rule 16, `sqli-escaped-value-as-name`,
-added later the same day; 102 and 94 real since 22 Dec, when rule 18,
-`include-path-not-set-here`, added one) (a real problem reported a second time where an
+2 follow-ons** (a real problem reported a second time where an
 already-reported block of HTML is printed again).
+
+Since then, with the same 6 false alarms and 2 follow-ons:
+
+| Date | Rules added | Findings | Real |
+|---|---|---|---|
+| 22 Dec | #5 column and table names (1 rule) | 101 | 93 |
+| 22 Dec | #6 include paths (2 rules) | 102 | 94 |
+| 25 Dec | #7 running code (3 rules) | 111 | 103 |
 
 **Correction:** the 20 Dec entry below said 45 findings for the 13 older
 rules. A re-run of the same 13 rule files on the same DVWA version gives
@@ -252,15 +289,15 @@ lessons: **45 findings, 43 real, 2 false alarms.**
 
 ## Running totals
 
-| | DVWA: SQL injection, upload, XSS and file inclusion lessons | DVWA: all pages, all rules | EduAdapt |
+| | DVWA: SQL injection, upload, XSS, file inclusion, command injection and API health lessons | DVWA: all pages, all rules | EduAdapt |
 |---|---|---|---|
-| Pages or places that should be flagged | 15 | | 10 |
-| Flagged | 15 | | 10 |
-| Findings | | 102 | |
-| Real problems among them | | 94 | |
+| Pages or places that should be flagged | 19 | | 10 |
+| Flagged | 19 | | 10 |
+| Findings | | 111 | |
+| Real problems among them | | 103 | |
 | Follow-ons (a real problem reported again) | | 2 | |
 | False alarms now | 0 | 6 | 0 |
-| False alarms found and fixed during development | 24 | | 4 |
+| False alarms found and fixed during development | 41 | | 16 |
 
 **Caveats.** These samples are small and were chosen by the author, and DVWA
 is built to be vulnerable, so these figures show the rules work as intended.

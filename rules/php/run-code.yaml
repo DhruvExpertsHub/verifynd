@@ -1,0 +1,541 @@
+# ------------------------------------------------------------------
+#  verifynd rule family #7: running code the visitor sent.
+#  See docs/RULES.md#7-running-code-eval-shell-commands-unserialize--cwe-94-cwe-78-cwe-502
+#
+#  shell-command-from-request  visitor input in a command line
+#  code-from-request           visitor input run as PHP, or used as the
+#                              name of the function to call
+#  unserialize-from-request    visitor input turned back into PHP objects
+# ------------------------------------------------------------------
+rules:
+  - id: shell-command-from-request
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    options:
+      # $list[$_GET['key']] picks from the app's own list: safe.
+      taint_assume_safe_indexes: true
+    message: >-
+      Visitor input is put into a command that the server's command line runs.
+      Typing something like "8.8.8.8; cat config.php" adds a second command,
+      which can read, change or delete anything the site can. Avoid the
+      command if PHP can do the job itself. Otherwise wrap each value:
+      shell_exec('ping -c 4 ' . escapeshellarg($ip)). Removing characters such
+      as ; and & is not enough, and escapeshellcmd() still lets the visitor add
+      options to the command.
+    metadata:
+      category: security
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 7
+      references:
+        - https://cwe.mitre.org/data/definitions/78.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html
+        - https://www.php.net/manual/en/function.escapeshellarg.php
+    pattern-sources:
+      # Visitor input, unless that same field was already checked against a
+      # list: if (in_array($_GET['host'], $allowed)) { ... }
+      - pattern-either:
+          - patterns:
+              - pattern: $_GET[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_GET[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_GET[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_GET[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_GET[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_GET[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_GET[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_GET
+              - pattern-not-inside: $_GET[...]
+          - patterns:
+              - pattern: $_POST[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_POST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_POST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_POST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_POST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_POST[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_POST[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_POST
+              - pattern-not-inside: $_POST[...]
+          - patterns:
+              - pattern: $_REQUEST[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_REQUEST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_REQUEST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_REQUEST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_REQUEST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_REQUEST[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_REQUEST[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_REQUEST
+              - pattern-not-inside: $_REQUEST[...]
+          - patterns:
+              - pattern: $_COOKIE[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_COOKIE[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_COOKIE[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_COOKIE[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_COOKIE[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_COOKIE[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_COOKIE[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_COOKIE
+              - pattern-not-inside: $_COOKIE[...]
+          - pattern: file_get_contents("php://input")
+          - pattern: getallheaders()
+          # The same visitor input, read with filter_input().
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, ...)
+                  - pattern: filter_input_array($TYPE)
+                  - patterns:
+                      - pattern: filter_input_array($TYPE, $FILTER, ...)
+                      - metavariable-regex:
+                          metavariable: $FILTER
+                          regex: ^FILTER_\w+$
+              - metavariable-regex:
+                  metavariable: $TYPE
+                  regex: ^INPUT_(GET|POST|COOKIE)$
+          - patterns:
+              - pattern: filter_input(INPUT_SERVER, $KEY, ...)
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
+          - patterns:
+              - pattern: $_SERVER[$KEY]
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
+    pattern-sanitizers:
+      # A variable checked against a fixed list, or against "letters and
+      # digits only", or numbers only.
+      # Lenient: the rule cannot tell whether the code stops on failure.
+      - patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+              - pattern: ctype_alnum($X)
+              - pattern: ctype_alpha($X)
+              - pattern: ctype_digit($X)
+              - pattern: is_numeric($X)
+              - patterns:
+                  - pattern: preg_match($RE, $X, ...)
+                  - metavariable-regex:
+                      metavariable: $RE
+                      regex: ^['"]([/#~])\^(\[[\w\\-]+\]|\\w|\\d)(\+|\{[\d,]+\})\$\1[iD]*['"]$
+          - focus-metavariable: $X
+        by-side-effect: true
+      - pattern-either:
+          # PHP filters that only let a number, yes/no or IP address through.
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, $NAME, $FILTER, ...)
+                  - pattern: filter_input_array($TYPE, $FILTER, ...)
+                  - pattern: filter_var($X, $FILTER, ...)
+              - metavariable-regex:
+                  metavariable: $FILTER
+                  regex: ^FILTER_(VALIDATE_(INT|FLOAT|BOOL|BOOLEAN|IP)|SANITIZE_NUMBER_(INT|FLOAT))$
+          - pattern: intval(...)
+          - pattern: (int) $X
+          - pattern: escapeshellarg(...)
+      # One piece of a list, used only after that same piece was checked:
+      # if (is_numeric($part[0]) && ...) { ... $part[0] ... }
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... is_numeric($LIST[$I]) ...>) { ... }
+              - pattern-inside: |
+                  if (<... is_numeric($LIST[$I]) ...>) { ... } else { ... }
+          - pattern: $LIST[$I]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: shell_exec($CMD, ...)
+              - pattern: exec($CMD, ...)
+              - pattern: system($CMD, ...)
+              - pattern: passthru($CMD, ...)
+              - pattern: popen($CMD, ...)
+          - focus-metavariable: $CMD
+      # proc_open() with a list, e.g. ['ping', $ip], uses no command line.
+      - patterns:
+          - pattern: proc_open($CMD, ...)
+          - pattern-not: proc_open([...], ...)
+          - focus-metavariable: $CMD
+      # Backticks do the same as shell_exec().
+      - pattern: "`...`"
+
+  - id: code-from-request
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    options:
+      # $list[$_GET['key']] picks from the app's own list: safe.
+      taint_assume_safe_indexes: true
+    message: >-
+      Visitor input is run as PHP code, or decides which PHP function is
+      called. Either way the visitor can run their own commands on the server.
+      Do not use eval() on it. To let the visitor choose an action, use a fixed
+      list: $actions = ['save' => 'save_quiz', 'show' => 'show_quiz'];
+      $action = $actions[$_GET['action']] ?? 'show_quiz'; $action();
+      function_exists() is not enough: system() exists too.
+    metadata:
+      category: security
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 7
+      references:
+        - https://cwe.mitre.org/data/definitions/94.html
+        - https://www.php.net/manual/en/function.eval.php
+    pattern-sources:
+      # Visitor input, unless that same field was already checked against a
+      # list: if (in_array($_GET['host'], $allowed)) { ... }
+      - pattern-either:
+          - patterns:
+              - pattern: $_GET[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_GET[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_GET[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_GET[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_GET[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_GET[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_GET[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_GET
+              - pattern-not-inside: $_GET[...]
+          - patterns:
+              - pattern: $_POST[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_POST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_POST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_POST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_POST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_POST[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_POST[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_POST
+              - pattern-not-inside: $_POST[...]
+          - patterns:
+              - pattern: $_REQUEST[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_REQUEST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_REQUEST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_REQUEST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_REQUEST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_REQUEST[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_REQUEST[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_REQUEST
+              - pattern-not-inside: $_REQUEST[...]
+          - patterns:
+              - pattern: $_COOKIE[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_COOKIE[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_COOKIE[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_COOKIE[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_COOKIE[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_COOKIE[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_COOKIE[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_COOKIE
+              - pattern-not-inside: $_COOKIE[...]
+          - pattern: file_get_contents("php://input")
+          - pattern: getallheaders()
+          # The same visitor input, read with filter_input().
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, ...)
+                  - pattern: filter_input_array($TYPE)
+                  - patterns:
+                      - pattern: filter_input_array($TYPE, $FILTER, ...)
+                      - metavariable-regex:
+                          metavariable: $FILTER
+                          regex: ^FILTER_\w+$
+              - metavariable-regex:
+                  metavariable: $TYPE
+                  regex: ^INPUT_(GET|POST|COOKIE)$
+          - patterns:
+              - pattern: filter_input(INPUT_SERVER, $KEY, ...)
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
+          - patterns:
+              - pattern: $_SERVER[$KEY]
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
+    pattern-sanitizers:
+      # A variable checked against a fixed list, or against "letters and
+      # digits only", or numbers only.
+      # Lenient: the rule cannot tell whether the code stops on failure.
+      - patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+              - pattern: ctype_alnum($X)
+              - pattern: ctype_alpha($X)
+              - pattern: ctype_digit($X)
+              - pattern: is_numeric($X)
+              - patterns:
+                  - pattern: preg_match($RE, $X, ...)
+                  - metavariable-regex:
+                      metavariable: $RE
+                      regex: ^['"]([/#~])\^(\[[\w\\-]+\]|\\w|\\d)(\+|\{[\d,]+\})\$\1[iD]*['"]$
+          - focus-metavariable: $X
+        by-side-effect: true
+      - pattern-either:
+          # PHP filters that only let a number, yes/no or IP address through.
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, $NAME, $FILTER, ...)
+                  - pattern: filter_input_array($TYPE, $FILTER, ...)
+                  - pattern: filter_var($X, $FILTER, ...)
+              - metavariable-regex:
+                  metavariable: $FILTER
+                  regex: ^FILTER_(VALIDATE_(INT|FLOAT|BOOL|BOOLEAN|IP)|SANITIZE_NUMBER_(INT|FLOAT))$
+          - pattern: intval(...)
+          - pattern: (int) $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE)
+              - pattern: create_function($ARGS, $CODE)
+              - pattern: call_user_func($CODE, ...)
+              - pattern: call_user_func_array($CODE, ...)
+          - focus-metavariable: $CODE
+      # The function's name is in a variable: $action()
+      - patterns:
+          - pattern: $FN(...)
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^\$\w+$
+          - focus-metavariable: $FN
+
+  - id: unserialize-from-request
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    options:
+      # $list[$_GET['key']] picks from the app's own list: safe.
+      taint_assume_safe_indexes: true
+    message: >-
+      unserialize() is used on data the visitor controls, such as a cookie or
+      form field. Specially made text can create objects of any class in the
+      site and set off their code. Use json_encode() and json_decode() instead:
+      they only carry plain data. If you must keep unserialize(), pass
+      ['allowed_classes' => false] as its second argument.
+    metadata:
+      category: security
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 7
+      references:
+        - https://cwe.mitre.org/data/definitions/502.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html
+        - https://www.php.net/manual/en/function.unserialize.php
+    pattern-sources:
+      # Visitor input, unless that same field was already checked against a
+      # list: if (in_array($_GET['host'], $allowed)) { ... }
+      - pattern-either:
+          - patterns:
+              - pattern: $_GET[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_GET[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_GET[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_GET[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_GET[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_GET[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_GET[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_GET
+              - pattern-not-inside: $_GET[...]
+          - patterns:
+              - pattern: $_POST[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_POST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_POST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_POST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_POST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_POST[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_POST[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_POST
+              - pattern-not-inside: $_POST[...]
+          - patterns:
+              - pattern: $_REQUEST[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_REQUEST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_REQUEST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_REQUEST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_REQUEST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_REQUEST[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_REQUEST[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_REQUEST
+              - pattern-not-inside: $_REQUEST[...]
+          - patterns:
+              - pattern: $_COOKIE[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_COOKIE[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_COOKIE[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_COOKIE[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_COOKIE[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_COOKIE[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_COOKIE[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_COOKIE
+              - pattern-not-inside: $_COOKIE[...]
+          - pattern: file_get_contents("php://input")
+          - pattern: getallheaders()
+          # The same visitor input, read with filter_input().
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, ...)
+                  - pattern: filter_input_array($TYPE)
+                  - patterns:
+                      - pattern: filter_input_array($TYPE, $FILTER, ...)
+                      - metavariable-regex:
+                          metavariable: $FILTER
+                          regex: ^FILTER_\w+$
+              - metavariable-regex:
+                  metavariable: $TYPE
+                  regex: ^INPUT_(GET|POST|COOKIE)$
+          - patterns:
+              - pattern: filter_input(INPUT_SERVER, $KEY, ...)
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
+          - patterns:
+              - pattern: $_SERVER[$KEY]
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
+    pattern-sanitizers:
+      # A variable checked against a fixed list, or against "letters and
+      # digits only", or numbers only.
+      # Lenient: the rule cannot tell whether the code stops on failure.
+      - patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+              - pattern: ctype_alnum($X)
+              - pattern: ctype_alpha($X)
+              - pattern: ctype_digit($X)
+              - pattern: is_numeric($X)
+              - patterns:
+                  - pattern: preg_match($RE, $X, ...)
+                  - metavariable-regex:
+                      metavariable: $RE
+                      regex: ^['"]([/#~])\^(\[[\w\\-]+\]|\\w|\\d)(\+|\{[\d,]+\})\$\1[iD]*['"]$
+          - focus-metavariable: $X
+        by-side-effect: true
+      - pattern-either:
+          # PHP filters that only let a number, yes/no or IP address through.
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, $NAME, $FILTER, ...)
+                  - pattern: filter_input_array($TYPE, $FILTER, ...)
+                  - pattern: filter_var($X, $FILTER, ...)
+              - metavariable-regex:
+                  metavariable: $FILTER
+                  regex: ^FILTER_(VALIDATE_(INT|FLOAT|BOOL|BOOLEAN|IP)|SANITIZE_NUMBER_(INT|FLOAT))$
+          - pattern: intval(...)
+          - pattern: (int) $X
+    pattern-sinks:
+      - patterns:
+          - pattern: unserialize($DATA, ...)
+          # No objects allowed: only plain data comes back.
+          - pattern-not: "unserialize($DATA, [..., 'allowed_classes' => false, ...])"
+          - focus-metavariable: $DATA

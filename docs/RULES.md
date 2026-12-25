@@ -72,7 +72,7 @@ not followed.
 | 4 | Missing login/role check; redirect without `exit` | 1 | WARNING | Audit + pattern | Low–medium / high | **None** | **4a Tested** |
 | 5 | SQL identifier injection (`ORDER BY $_GET[...]`) | 1 | ERROR | Taint | High | Incidental | **Tested** |
 | 6 | `include` / `require` built from input | 1 | ERROR / WARNING | Taint + audit | High / medium | Yes | **Tested** |
-| 7 | Running code: `eval`, shell commands, `unserialize` | 1 | ERROR | Taint + pattern | High | Mostly | Planned |
+| 7 | Running code: `eval`, shell commands, `unserialize` | 1 | ERROR | Taint | High | Mostly | **Tested** |
 | 8 | Privilege from the browser: role in the form, `extract($_POST)` | 2 | ERROR | Taint + pattern | Medium–high | `extract` only | **8a Tested** |
 | 9 | IDOR: trusting `user_id` / `student_id` from the request | 2 | WARNING | Audit | Low–medium | **None** | Planned |
 | 10 | Weak password storage and loose comparison | 2 | ERROR / WARNING | Pattern | High (name-scoped) | Partial, noisy | Planned |
@@ -345,9 +345,24 @@ popular PHP projects: 100 of 455 inspected includes
 argument in `escapeshellarg()`. Store structured data with
 `json_encode`/`json_decode`, which cannot create objects.
 
-**How the rule finds it:** taint into `eval`, `assert`, `system`, `exec`,
-`shell_exec`, `passthru`, `proc_open`, `popen`, backticks and
-`unserialize`.
+**How the rule finds it:** three rules, all following visitor input.
+
+- `shell-command-from-request`: into `system`, `exec`, `shell_exec`,
+  `passthru`, `popen`, `proc_open` and backticks. `escapeshellarg()`,
+  numbers, IP address filters and a fixed list count as safe. Removing
+  characters and `escapeshellcmd()` do not. `proc_open()` given a list
+  uses no command line, so it is not flagged.
+- `code-from-request`: into `eval` and `create_function`, or used as the
+  name of the function to call (`$action()`, `call_user_func($action)`).
+  `function_exists()` does not count as a check, since `system()` exists.
+- `unserialize-from-request`: into `unserialize`, unless
+  `['allowed_classes' => false]` is passed.
+
+A piece of a list counts as a number only if that same piece was checked:
+`if (is_numeric($part[0])) { ... $part[0] ... }`. `assert()` is not covered:
+since PHP 8.0 it no longer runs text as code, and PHP 7 gets no security
+fixes. Also not covered: `new $class()` and `$object->$method()` with a name
+from the visitor.
 
 **Why here:** rare in student code, but these are the most *exploited*
 classes: OS command injection is #1 by real-world exploitation
