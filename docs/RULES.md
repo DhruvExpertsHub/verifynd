@@ -320,10 +320,8 @@ class of 2025 ([Patchstack][patchstack]).
 A lookup in a fixed array (`$cols[$key] ?? 'created_at'`) and `match`
 count as cleaning. So does checking the value with `in_array()` or
 `array_key_exists()` before use, in this rule and in family #1: after the
-check, the variable counts as safe. This is lenient (the rule cannot tell
-whether the code stops when the check fails), and it only works when the
-checked value is kept in a variable: checking `$_GET['sort']` and then
-reading `$_GET['sort']` again still raises a false alarm.
+check, the variable counts as safe. This is lenient: the rule cannot tell
+whether the code stops when the check fails.
 
 **Why it ranks this high:** prepared statements **cannot** fix it, so a
 student who has learned them will believe the code is safe. 15 of 40
@@ -619,6 +617,9 @@ its findings, because a rule reading one file cannot judge them.
 - **Every rule ships with a test file** beside it. A `// ruleid:` comment
   marks a line that must be flagged; a `// ok:` comment marks a line that
   must not be ([Semgrep rule testing][sg-test]).
+- **Checks are tested inside and outside functions**
+  (`*.no-function.php`), because the scanner treats the two differently and
+  many student pages have no functions.
 - **GitHub re-runs every test on every push** (the `test-rules` workflow),
   so a broken or wrongly-behaving rule turns the build red.
 - **Recall** (the share of real bugs caught) will be measured on NIST's

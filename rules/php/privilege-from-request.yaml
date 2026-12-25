@@ -138,6 +138,64 @@ rules:
               regex: (?is)^(?!.*admin)
           - focus-metavariable: $X
         by-side-effect: true
+      # The same checks once more, for code outside any function. There the
+      # scanner forgets a check when the variable is next used in an
+      # assignment. So: after "if (check) ..." or "$ok = check", the variable
+      # is safe, unless something new is put in it.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... in_array($X, $LIST, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... in_array($X, $LIST, ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... in_array($X, $LIST, ...) ...>;
+                  ...
+              - pattern-inside: |
+                  if (<... array_key_exists($X, $LIST) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... array_key_exists($X, $LIST) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... array_key_exists($X, $LIST) ...>;
+                  ...
+          - metavariable-regex:
+              metavariable: $LIST
+              regex: (?is)^(?!.*admin)
+          - pattern-not-inside: |
+              if (<... in_array($X, $LIST, ...) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... in_array($X, $LIST, ...) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... in_array($X, $LIST, ...) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... array_key_exists($X, $LIST) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... array_key_exists($X, $LIST) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... array_key_exists($X, $LIST) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern: $X
       # if ($role !== 'student' && $role !== 'teacher') { $role = 'student'; }
       - patterns:
           - pattern-either:

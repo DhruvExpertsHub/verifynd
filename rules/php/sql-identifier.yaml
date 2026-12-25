@@ -55,6 +55,61 @@ rules:
               - pattern: array_key_exists($X, ...)
           - focus-metavariable: $X
         by-side-effect: true
+      # The same checks once more, for code outside any function. There the
+      # scanner forgets a check when the variable is next used in an
+      # assignment. So: after "if (check) ..." or "$ok = check", the variable
+      # is safe, unless something new is put in it.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... in_array($X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... in_array($X, ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... in_array($X, ...) ...>;
+                  ...
+              - pattern-inside: |
+                  if (<... array_key_exists($X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... array_key_exists($X, ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... array_key_exists($X, ...) ...>;
+                  ...
+          - pattern-not-inside: |
+              if (<... in_array($X, ...) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... in_array($X, ...) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... in_array($X, ...) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... array_key_exists($X, ...) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... array_key_exists($X, ...) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... array_key_exists($X, ...) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern: $X
       # Numbers cannot carry SQL.
       - pattern-either:
           - pattern: intval(...)

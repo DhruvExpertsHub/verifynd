@@ -270,11 +270,7 @@ found", the ownership check was broken in scratch copies of 5 pages
   was checked when that variable is next used in an assignment. This rule
   now recognises checks in a second way that works there.
 
-**Known problem in earlier rules, found here:** the same thing makes
-`sqli-request-in-query`, `sqli-escaped-value-as-name`,
-`shell-command-from-request` and `role-saved-from-request` raise a false
-alarm after a correct `in_array()` check in a page without functions. Their
-test cases were all inside functions, so it went unnoticed. Not fixed yet.
+The same problem was then found and fixed in seven earlier rules: see below.
 
 ### #11 Errors shown to visitors: `db-error-shown-to-visitor`, `exception-message-shown-to-visitor`, `display-errors-enabled`, `phpinfo-left-in-code`
 
@@ -295,6 +291,28 @@ rules as they were gave 8 misses (3 SQL in a query, 1 in `prepare()`, 3 XSS,
 1 `extract()`) and 2 false alarms (a number filter before an `include`, and
 an HTML-encoding filter before `echo`). All pass now, and every finding on
 both projects is unchanged.
+
+### Checks forgotten outside functions (25 Dec 2026)
+
+Work on #9 showed that the scanner forgets a check such as `in_array()` when
+the code is not inside a function and the checked variable is next used in an
+assignment (`$res = mysqli_query(...)`). The rules then flagged correct code.
+Every earlier test of these checks was inside a function, so it went
+unnoticed. Neither DVWA nor EduAdapt showed it.
+
+27 new test cases without functions gave 15 false alarms and no misses, in
+seven rules: `sqli-request-in-query`, `sqli-request-pasted-into-prepare`,
+`sqli-escaped-value-as-name`, `include-path-from-request`,
+`shell-command-from-request`, `code-from-request` and
+`role-saved-from-request`. The rules now recognise each check in a second way
+that works everywhere, and all cases pass.
+
+To make sure the extra leniency hides nothing, every finding was compared
+before and after, on DVWA, on three versions of EduAdapt and on all the
+copies broken on purpose for #4b, #6, #8b and #9: no finding was lost.
+
+This also fixed the known false alarm where `$_GET['sort']` is checked and
+then read again.
 
 ## All rules on all of DVWA (21 Dec 2026)
 

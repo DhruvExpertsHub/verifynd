@@ -6,6 +6,22 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 2026-12-25 — Checks recognised in code outside functions
+
+**Fixed**
+- Seven rules in families #1, #5, #6, #7 and #8 flagged correct code when a
+  check such as `in_array()` was in a page without functions.
+- `sqli-request-in-query` no longer flags `$_GET['sort']` when that field was
+  checked first and then read again.
+
+**Added**
+- 27 test cases in five `*.no-function.php` files.
+
+**Changed**
+- `docs/RULES.md`: checks are now tested inside and outside functions.
+- `docs/EVALUATION.md`: how the problem was found, and proof that the fix
+  hides no earlier finding.
+
 ### 2026-12-25 — Rule family #9: opening someone else's record (IDOR)
 
 **Added**

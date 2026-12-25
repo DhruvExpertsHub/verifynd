@@ -100,8 +100,8 @@ function names_guard_key($conn) {
 }
 function names_guard_direct_reuse($conn) {
     if (!in_array($_GET['sort'], ['date', 'score'], true)) { exit; }
-    // Known false alarm: each new read of $_GET counts as fresh visitor text.
-    // todook: sqli-request-in-query
+    // The field itself is checked, then read again.
+    // ok: sqli-request-in-query
     $res = mysqli_query($conn, "SELECT * FROM results ORDER BY " . $_GET['sort']);
 }
 function names_lookup_sort($conn) {
