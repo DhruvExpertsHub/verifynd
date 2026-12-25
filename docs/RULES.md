@@ -73,7 +73,7 @@ not followed.
 | 5 | SQL identifier injection (`ORDER BY $_GET[...]`) | 1 | ERROR | Taint | High | Incidental | **Tested** |
 | 6 | `include` / `require` built from input | 1 | ERROR / WARNING | Taint + audit | High / medium | Yes | **Tested** |
 | 7 | Running code: `eval`, shell commands, `unserialize` | 1 | ERROR | Taint | High | Mostly | **Tested** |
-| 8 | Privilege from the browser: role in the form, `extract($_POST)` | 2 | ERROR | Taint + pattern | Medium–high | `extract` only | **8a Tested** |
+| 8 | Privilege from the browser: role in the form, `extract($_POST)` | 2 | ERROR | Taint + pattern | Medium–high | `extract` only | **Tested** |
 | 9 | IDOR: trusting `user_id` / `student_id` from the request | 2 | WARNING | Audit | Low–medium | **None** | Planned |
 | 10 | Weak password storage and loose comparison | 2 | ERROR / WARNING | Pattern | High (name-scoped) | Partial, noisy | Planned |
 | 11 | Database errors and debug output shown to visitors | 2 | WARNING | Taint + pattern | Very high | `phpinfo` only | **Tested** |
@@ -397,7 +397,7 @@ generated for 30 PHP apps with zero false positives
 
 ## Tier 2: trusting the browser, and weak logins
 
-### 8. Privilege from the browser · CWE-269, CWE-915
+### 8. Privilege from the browser · CWE-269, CWE-915, CWE-565
 
 **Looks like:** `$_SESSION['role'] = $_POST['role'];`, an `INSERT` that
 writes `$_POST['role']` into `users`, `extract($_POST);`, or a loop that
@@ -408,16 +408,28 @@ turns every posted field into a variable:
 an admin-guarded page can change it. Read inputs one by one:
 `$email = $_POST['email'] ?? '';`
 
-**How the rule finds it:** a pattern for `extract()` on any superglobal
-(very high reliability). Taint from the request into `$_SESSION` keys or
-SQL columns named like `role`, `is_admin`, `user_type`, `level`
-(medium–high).
-
-**Written so far:** in
+**How the rule finds it:** four rules in
 [`rules/php/privilege-from-request.yaml`](../rules/php/privilege-from-request.yaml),
-with 9 test cases: `extract-from-request` (`extract()` on `$_GET`, `$_POST`,
-`$_REQUEST`, `$_COOKIE` or `$_FILES`) and `request-fields-to-variables`
-(the `$$key = $value` loop). The role-from-the-form taint rule is planned.
+with 34 test cases.
+
+- `extract-from-request`: `extract()` on `$_GET`, `$_POST`, `$_REQUEST`,
+  `$_COOKIE`, `$_FILES` or `filter_input_array()`.
+- `request-fields-to-variables`: the `$$key = $value` loop.
+- `role-saved-from-request`: a request field named like a role (`role`,
+  `user_type`, `is_admin`, `access_level` ...) saved by an `INSERT`, `UPDATE`
+  or `REPLACE`, or any request field stored in `$_SESSION['role']` and
+  similar.
+- `role-trusted-from-cookie`: a role read from a cookie and used to decide
+  something (`if ($_COOKIE['role'] === 'admin')`).
+
+For the role rule, a fixed list counts as safe only if it does not contain
+`admin`, and `(int)` does not count, because a role number can be an admin's
+number. A page that checks for an admin (`$_SESSION['role'] !== 'admin'`,
+`requireAdmin()`) may save roles, so it is not flagged.
+
+Not covered: a plain `level` or `type` field, which in many apps is a quiz
+level or a category; roles saved through objects (`$user->role = ...`); and
+a role from the form that decides something without being saved.
 
 **Why:** privilege escalation was 24% of 2024's high-threat WordPress
 bugs ([Wordfence 2024][wordfence]). `extract()` also blinds other

@@ -1,8 +1,6 @@
 # ------------------------------------------------------------------
 #  verifynd rule family #8: privileges taken from the browser.
 #  See docs/RULES.md#8-privilege-from-the-browser
-#  (This file: turning request fields into variables. The
-#  role-from-the-form taint rule comes later.)
 # ------------------------------------------------------------------
 rules:
   - id: extract-from-request
@@ -62,3 +60,218 @@ rules:
       - pattern-either:
           - pattern: $$K = $X;
           - pattern: ${$K} = $X;
+
+  - id: role-saved-from-request
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    options:
+      # $roles[$_POST['type']] picks from the app's own list: safe.
+      taint_assume_safe_indexes: true
+    message: >-
+      The visitor's own form, link or cookie decides which role or rights they
+      get. A hidden field is only hidden on the page: anyone can change
+      role=student to role=admin before sending it. Set the role in your own
+      code: $role = 'student'; If people may pick one, allow only the harmless
+      ones: $role = in_array($_POST['role'], ['student', 'teacher'], true) ?
+      $_POST['role'] : 'student'; After a login, take the role from the
+      database row, not from the form. Turning it into a number with (int)
+      does not help.
+    metadata:
+      category: security
+      cwe: ["CWE-269: Improper Privilege Management", "CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"]
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 8
+      references:
+        - https://cwe.mitre.org/data/definitions/269.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html
+    pattern-sources:
+      # REQUEST: anything the visitor sends.
+      - label: REQUEST
+        pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: file_get_contents("php://input")
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, ...)
+                  - pattern: filter_input_array($TYPE, ...)
+              - metavariable-regex:
+                  metavariable: $TYPE
+                  regex: ^INPUT_(GET|POST|COOKIE)$
+      # ROLE: the part of it named like a role: $_POST['role'], $data->role
+      - label: ROLE
+        requires: REQUEST
+        patterns:
+          - pattern: $DATA[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: (?i)^['"]((user_?|account_?|access_?|member_?)?(role(s|_?id|_?name)?|privileges?|permissions?)|(user|account|access|member|admin)_?(type|level)|is_?(admin|staff|superuser|super_?admin))['"]$
+      - label: ROLE
+        requires: REQUEST
+        pattern-either:
+          - pattern: $DATA->role
+          - pattern: $DATA->user_role
+          - pattern: $DATA->user_type
+          - pattern: $DATA->is_admin
+          - pattern: $DATA->isAdmin
+          - pattern: $DATA->access_level
+      - label: ROLE
+        patterns:
+          - pattern: filter_input($TYPE, $KEY, ...)
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: (?i)^['"]((user_?|account_?|access_?|member_?)?(role(s|_?id|_?name)?|privileges?|permissions?)|(user|account|access|member|admin)_?(type|level)|is_?(admin|staff|superuser|super_?admin))['"]$
+    pattern-sanitizers:
+      # Checked against a fixed list of harmless roles. A list that contains
+      # "admin" does not count.
+      - patterns:
+          - pattern-either:
+              - pattern: in_array($X, $LIST, ...)
+              - pattern: array_key_exists($X, $LIST)
+          - metavariable-regex:
+              metavariable: $LIST
+              regex: (?is)^(?!.*admin)
+          - focus-metavariable: $X
+        by-side-effect: true
+      # if ($role !== 'student' && $role !== 'teacher') { $role = 'student'; }
+      - patterns:
+          - pattern-either:
+              - pattern: $X !== $WORD
+              - pattern: $X != $WORD
+          - metavariable-regex:
+              metavariable: $WORD
+              regex: (?i)^['"](?!.*admin)\w+['"]$
+          - focus-metavariable: $X
+        by-side-effect: true
+      # in_array($raw, ['student', 'teacher'], true) ? $raw : 'student'
+      - patterns:
+          - pattern-either:
+              - pattern: "in_array($X, $LIST, ...) ? $X : $OTHER"
+              - pattern: "array_key_exists($X, $LIST) ? $X : $OTHER"
+          - metavariable-regex:
+              metavariable: $LIST
+              regex: (?is)^(?!.*admin)
+      # Only yes/no answers come out of these.
+      - pattern-either:
+          - pattern: isset(...)
+          - pattern: empty(...)
+          - pattern: in_array(...)
+    pattern-sinks:
+      # Remembered as the visitor's role: $_SESSION['role'] = ...
+      - requires: REQUEST or ROLE
+        patterns:
+          - pattern: $_SESSION[$SKEY] = $VALUE
+          - metavariable-regex:
+              metavariable: $SKEY
+              regex: (?i)^['"]((user_?|account_?|access_?|member_?)?(role(s|_?id|_?name)?|privileges?|permissions?)|(user|account|access|member|admin)_?(type|level)|is_?(admin|staff|superuser|super_?admin))['"]$
+          - focus-metavariable: $VALUE
+      # Saved in the database through a prepared statement.
+      - requires: ROLE
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $S = $C->prepare($SQL);
+                  ...
+              - pattern-inside: |
+                  $S = mysqli_prepare($C, $SQL);
+                  ...
+              - pattern-inside: |
+                  if ($S = $C->prepare($SQL)) { ... }
+              - pattern-inside: |
+                  if ($S = mysqli_prepare($C, $SQL)) { ... }
+          - metavariable-regex:
+              metavariable: $SQL
+              regex: (?is)^[\"']\s*(insert|update|replace)\b
+          - pattern-either:
+              - pattern: $S->bind_param($TYPES, ..., $VALUE, ...)
+              - pattern: mysqli_stmt_bind_param($S, $TYPES, ..., $VALUE, ...)
+              - pattern: $S->bindParam($NAME, $VALUE, ...)
+              - pattern: $S->bindValue($NAME, $VALUE, ...)
+              - pattern: $S->execute($VALUE)
+              - pattern: mysqli_stmt_execute($S, $VALUE)
+          - focus-metavariable: $VALUE
+          # Not on a page that checks for an admin: admins may set roles.
+          - pattern-not-regex: (?is)\A(?:.*\n)?(?![ \t]*(?://|\#|\*|/\*))[^\n]*(?:\$_SESSION\b(?!\s*(?:\[[^\]\n]*\]\s*)+=[^=])[^;\n]*admin|\b(?:[a-z0-9]+_)*(?:is|require|check|ensure|assert|verify|must|only)_?(?:\w*_)?admin\w*\s*\(|\b\w*(?-i:Is|Require|Check|Ensure|Assert|Verify|Must|Only)\w*(?-i:Admin)\w*\s*\(|\b(?-i:is|require|check|ensure|assert|verify|must|only)(?-i:Admin)\w*\s*\(|\b(?:include|require)(?:_once)?\b[^;\n]*admin[^;\n/]*(?:auth|check|guard|login|only|session)[^;\n/]*\.php).*\z
+      - requires: ROLE
+        patterns:
+          - pattern-either:
+              - pattern: $C->prepare($SQL)->execute($VALUE)
+              - pattern: $C->execute_query($SQL, $VALUE)
+              - pattern: mysqli_execute_query($C, $SQL, $VALUE)
+          - metavariable-regex:
+              metavariable: $SQL
+              regex: (?is)^[\"']\s*(insert|update|replace)\b
+          - focus-metavariable: $VALUE
+          # Not on a page that checks for an admin: admins may set roles.
+          - pattern-not-regex: (?is)\A(?:.*\n)?(?![ \t]*(?://|\#|\*|/\*))[^\n]*(?:\$_SESSION\b(?!\s*(?:\[[^\]\n]*\]\s*)+=[^=])[^;\n]*admin|\b(?:[a-z0-9]+_)*(?:is|require|check|ensure|assert|verify|must|only)_?(?:\w*_)?admin\w*\s*\(|\b\w*(?-i:Is|Require|Check|Ensure|Assert|Verify|Must|Only)\w*(?-i:Admin)\w*\s*\(|\b(?-i:is|require|check|ensure|assert|verify|must|only)(?-i:Admin)\w*\s*\(|\b(?:include|require)(?:_once)?\b[^;\n]*admin[^;\n/]*(?:auth|check|guard|login|only|session)[^;\n/]*\.php).*\z
+      # Pasted into the SQL text (also an SQL injection, reported separately).
+      - requires: ROLE
+        patterns:
+          - pattern: $SQL
+          - metavariable-regex:
+              metavariable: $SQL
+              regex: (?is)^"\s*(insert|update|replace)\s(?:[^"\\]|\\.)*"$
+          # Not on a page that checks for an admin: admins may set roles.
+          - pattern-not-regex: (?is)\A(?:.*\n)?(?![ \t]*(?://|\#|\*|/\*))[^\n]*(?:\$_SESSION\b(?!\s*(?:\[[^\]\n]*\]\s*)+=[^=])[^;\n]*admin|\b(?:[a-z0-9]+_)*(?:is|require|check|ensure|assert|verify|must|only)_?(?:\w*_)?admin\w*\s*\(|\b\w*(?-i:Is|Require|Check|Ensure|Assert|Verify|Must|Only)\w*(?-i:Admin)\w*\s*\(|\b(?-i:is|require|check|ensure|assert|verify|must|only)(?-i:Admin)\w*\s*\(|\b(?:include|require)(?:_once)?\b[^;\n]*admin[^;\n/]*(?:auth|check|guard|login|only|session)[^;\n/]*\.php).*\z
+      - requires: ROLE
+        patterns:
+          - pattern: $SQL . $VALUE
+          - metavariable-regex:
+              metavariable: $SQL
+              regex: (?is)^[\"']\s*(insert|update|replace)\b
+          - focus-metavariable: $VALUE
+          # Not on a page that checks for an admin: admins may set roles.
+          - pattern-not-regex: (?is)\A(?:.*\n)?(?![ \t]*(?://|\#|\*|/\*))[^\n]*(?:\$_SESSION\b(?!\s*(?:\[[^\]\n]*\]\s*)+=[^=])[^;\n]*admin|\b(?:[a-z0-9]+_)*(?:is|require|check|ensure|assert|verify|must|only)_?(?:\w*_)?admin\w*\s*\(|\b\w*(?-i:Is|Require|Check|Ensure|Assert|Verify|Must|Only)\w*(?-i:Admin)\w*\s*\(|\b(?-i:is|require|check|ensure|assert|verify|must|only)(?-i:Admin)\w*\s*\(|\b(?:include|require)(?:_once)?\b[^;\n]*admin[^;\n/]*(?:auth|check|guard|login|only|session)[^;\n/]*\.php).*\z
+
+  - id: role-trusted-from-cookie
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    message: >-
+      This page decides what someone may do from a role stored in a cookie.
+      Cookies live in the visitor's browser, and anyone can edit theirs to say
+      admin. Keep the role on the server instead: save it in $_SESSION['role']
+      at login, taken from the database, and check that.
+    metadata:
+      category: security
+      cwe: ["CWE-565: Reliance on Cookies without Validation and Integrity Checking"]
+      confidence: HIGH
+      likelihood: HIGH
+      impact: HIGH
+      verifynd-family: 8
+      references:
+        - https://cwe.mitre.org/data/definitions/565.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+    pattern-sources:
+      - patterns:
+          - pattern: $_COOKIE[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: (?i)^['"]((user_?|account_?|access_?|member_?)?(role(s|_?id|_?name)?|privileges?|permissions?)|(user|account|access|member|admin)_?(type|level)|is_?(admin|staff|superuser|super_?admin))['"]$
+    pattern-sanitizers:
+      # Whether the cookie exists at all is not a decision about the role.
+      - pattern-either:
+          - pattern: isset(...)
+          - pattern: empty(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $ROLE == $WORD
+              - pattern: $ROLE === $WORD
+              - pattern: $ROLE != $WORD
+              - pattern: $ROLE !== $WORD
+          - metavariable-regex:
+              metavariable: $WORD
+              regex: ^(['"]\w+['"]|\d+|true|false)$
+          - focus-metavariable: $ROLE
+      - patterns:
+          - pattern: in_array($ROLE, ...)
+          - focus-metavariable: $ROLE
+      - patterns:
+          - pattern: switch ($ROLE) { ... }
+          - focus-metavariable: $ROLE

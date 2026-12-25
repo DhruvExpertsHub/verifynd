@@ -222,6 +222,29 @@ that change data and need a login, and nothing else. It correctly left out
 
 EduAdapt: none present, none flagged.
 
+### #8b Role chosen by the browser: `role-saved-from-request`, `role-trusted-from-cookie`
+
+**EduAdapt:** quiet on all three versions. Its sign-up form does send a
+hidden `role` field, but `register.php` only accepts `learner` or `teacher`.
+To check the rule sees that code, it was broken on purpose in scratch copies:
+
+| Change | Expected | Result |
+|---|---|---|
+| `register.php`: the list check removed | flag | ✅ flagged |
+| `register.php`: `admin` added to the allowed list | flag | ✅ flagged |
+| `login.php`: role taken from the form, not the database | flag | ✅ flagged |
+
+**DVWA:** no findings, and one known miss. The API lesson (medium) lets a
+user send `level` to make themselves an admin. The rule does not treat a
+plain `level` as a role, and that code saves it in an object, not in a
+database. The broken access control lesson (low) reads a role from a cookie
+but only displays it, so the cookie rule is correctly quiet.
+
+**Changed because of this evaluation:** the first version flagged
+`register.php` as it is, because it did not understand
+`in_array($raw, [...], true) ? $raw : 'learner'`. Fixed and kept as a test
+case.
+
 ### #11 Errors shown to visitors: `db-error-shown-to-visitor`, `exception-message-shown-to-visitor`, `display-errors-enabled`, `phpinfo-left-in-code`
 
 EduAdapt before its error-handling fixes: 9 findings, all real leaks of
@@ -256,6 +279,7 @@ Since then, with the same 2 follow-ons:
 | 22 Dec | #6 include paths (2 rules) | 102 | 94 | 6 |
 | 25 Dec | #7 running code (3 rules) | 111 | 103 | 6 |
 | 25 Dec | #4b missing login check (1 rule) | 114 | 103 | 9 |
+| 25 Dec | #8b role from the browser (2 rules) | 114 | 103 | 9 |
 
 **Correction:** the 20 Dec entry below said 45 findings for the 13 older
 rules. A re-run of the same 13 rule files on the same DVWA version gives
@@ -315,15 +339,15 @@ lessons: **45 findings, 43 real, 2 false alarms.**
 
 ## Running totals
 
-| | DVWA: SQL injection, upload, XSS, file inclusion, command injection, API health and auth bypass lessons | DVWA: all pages, all rules | EduAdapt |
+| | DVWA: SQL injection, upload, XSS, file inclusion, command injection, API and auth bypass lessons | DVWA: all pages, all rules | EduAdapt |
 |---|---|---|---|
-| Pages or places that should be flagged | 20 | | 10 |
+| Pages or places that should be flagged | 21 | | 10 |
 | Flagged | 19 | | 10 |
 | Findings | | 114 | |
 | Real problems among them | | 103 | |
 | Follow-ons (a real problem reported again) | | 2 | |
 | False alarms now | 3 | 9 | 0 |
-| False alarms found and fixed during development | 45 | | 16 |
+| False alarms found and fixed during development | 45 | | 17 |
 
 **Caveats.** These samples are small and were chosen by the author, and DVWA
 is built to be vulnerable, so these figures show the rules work as intended.

@@ -6,6 +6,19 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 2026-12-25 — Rule family #8: role chosen by the browser
+
+**Added**
+- `rules/php/privilege-from-request.yaml`, two rules, both `ERROR`:
+  `role-saved-from-request` (a role from the visitor's form saved in the
+  database or the session) and `role-trusted-from-cookie` (a decision made
+  from a role stored in a cookie). 24 test cases.
+
+**Changed**
+- `docs/RULES.md`: family #8 marked Tested, with what the rules cannot see.
+- `docs/EVALUATION.md`: results for these rules, including one miss on
+  DVWA; updated totals.
+
 ### 2026-12-25 — Rule 4b: data changed without a login check
 
 **Added**
