@@ -75,9 +75,9 @@ not followed.
 | 7 | Running code: `eval`, shell commands, `unserialize` | 1 | ERROR | Taint | High | Mostly | **Tested** |
 | 8 | Privilege from the browser: role in the form, `extract($_POST)` | 2 | ERROR | Taint + pattern | Medium–high | `extract` only | **Tested** |
 | 9 | IDOR: trusting `user_id` / `student_id` from the request | 2 | WARNING | Audit | Low–medium | **None** | **Tested** |
-| 10 | Weak password storage and loose comparison | 2 | ERROR / WARNING | Pattern | High (name-scoped) | Partial, noisy | Planned |
+| 10 | Weak password storage and loose comparison | 2 | ERROR / WARNING | Pattern + taint | High (name-scoped) | Partial, noisy | **Tested** |
 | 11 | Database errors and debug output shown to visitors | 2 | WARNING | Taint + pattern | Very high | `phpinfo` only | **Tested** |
-| 12 | File paths and URLs from input (traversal, SSRF) | 2 | ERROR | Taint | High | Partial | Planned |
+| 12 | File paths and URLs from input (traversal, SSRF) | 2 | ERROR | Taint | High | Partial | **Tested** |
 | 13 | Scores, prices and amounts decided by the browser | 2 | WARNING | Audit | Low–medium | **None** | Planned |
 | 14 | `innerHTML` set from fetched data (JavaScript) | 3 | WARNING | Pattern | Medium | Not checked | Planned |
 | 15 | Login without `session_regenerate_id(true)` | 3 | WARNING | Audit | Medium | **None** | Planned |
@@ -470,7 +470,7 @@ sits in another file, the rule only sees the call to it.
 **Why:** IDOR rose to #24 in the CWE Top 25 ([CWE Top 25][cwe25]) and led
 Intigriti's 2024 findings ([Intigriti][intigriti]).
 
-### 10. Weak password storage and loose comparison · CWE-328, CWE-916, CWE-697
+### 10. Weak password storage and loose comparison · CWE-328, CWE-916, CWE-697, CWE-256
 
 **Looks like:** `md5($_POST['password'])`, `sha1($pass)`, a plain password
 in an `INSERT`, `if ($_POST['password'] == $row['password'])`,
@@ -480,9 +480,25 @@ in an `INSERT`, `if ($_POST['password'] == $row['password'])`,
 **Safe version:** `password_hash($pw, PASSWORD_DEFAULT)` to store,
 `password_verify()` to check, `hash_equals()` for tokens, `===` elsewhere.
 
-**How the rule finds it:** patterns limited to values named like `pass`,
-`pwd`, `token`, `hash`, `otp`, so ordinary `md5()` cache keys are not
-flagged.
+**How the rule finds it:** three rules in
+[`rules/php/password-storage.yaml`](../rules/php/password-storage.yaml),
+with 35 test cases. They only look at values named like a password or a
+secret, so ordinary `md5()` cache keys are not flagged.
+
+- `weak-password-hash` (`ERROR`): a password given to `md5()`, `sha1()`,
+  `crc32()`, `base64_encode()` or a fast `hash()`, also when the database
+  does it (`MD5('$password')`). Shortening a password before
+  `password_hash()` and asking the public list of leaked passwords are fine.
+- `plain-text-password` (`ERROR`): a password from the request saved or
+  looked up as typed, or compared directly with the one from the database.
+- `loose-secret-comparison` (`WARNING`): a token or hash compared with `==`
+  or `!=`. Comparing with a fixed text, a number, `null` or `true` is not
+  flagged.
+
+Left out of the plan: `strcmp(...) == 0`, because PHP 8 stops with an error
+on the trick that abused it, and `in_array()` without `true`, which would
+flag a lot of harmless code. A password in a variable with an unusual name
+is not seen.
 
 **Why:** login code is always hand-written in student apps, and PHP's loose
 `==` makes `md5('240610708') == md5('QNKCDZO')` true
@@ -532,11 +548,24 @@ its own results. Security misconfiguration is OWASP's #2 for 2025
 **Looks like:** `readfile("files/" . $_GET['f'])`, `unlink("uploads/" . $_POST['name'])`,
 `file_get_contents($_GET['url'])`
 
-**Safe version:** look the file up by database ID, or use `basename()` plus
-a `realpath()` prefix check; allow only known hosts for URLs.
+**Safe version:** look the file up by database ID; or keep only the file
+name with `basename()`; or check with `realpath()` that the path starts with
+the right folder. Allow only known hosts for URLs.
 
-**How the rule finds it:** taint into file-reading, file-deleting and
-URL-fetching functions.
+**How the rule finds it:** two taint rules in
+[`rules/php/file-path.yaml`](../rules/php/file-path.yaml), with 28 test cases.
+
+- `file-path-from-request`: into functions that read, write, list, rename or
+  delete a file. `basename()` counts as safe here, unlike in #6: it keeps the
+  visitor inside the folder, and the file is not run as code. Which file in
+  that folder they may open is a separate question (see #9).
+- `web-address-from-request`: into `curl_init()`, `CURLOPT_URL`,
+  `get_headers()` and similar. Checking the site's name (`parse_url()`)
+  against a fixed list counts as safe. So does an address that starts with a
+  fixed site. `FILTER_VALIDATE_URL` does not.
+
+`file_get_contents()` can open both files and web addresses; it is reported
+once, by the first rule.
 
 **Why:** path traversal is #6 in the CWE Top 25 with 82 entries in CISA's
 exploited list ([CWE Top 25][cwe25]; [CISA KEV][kev]), though rare in

@@ -272,6 +272,37 @@ found", the ownership check was broken in scratch copies of 5 pages
 
 The same problem was then found and fixed in seven earlier rules: see below.
 
+### #10 Passwords: `weak-password-hash`, `plain-text-password`, `loose-secret-comparison`
+
+**DVWA:** 22 findings.
+- `weak-password-hash`: 17, all real. DVWA stores every password as `md5`,
+  also on its *impossible* pages, so those are weak in this one respect.
+- `loose-secret-comparison`: 5. Two are real: the API lesson compares a
+  secret made only of digits. Three are false alarms on the JavaScript
+  lesson, where the other side is a fixed word or hash that `==` cannot
+  confuse; the rule cannot work that out.
+
+**EduAdapt:** quiet on all three versions. It uses `password_hash()`,
+`password_verify()` and `hash_equals()`. Broken on purpose in scratch copies:
+
+| Change | Result |
+|---|---|
+| `register.php`: `password_hash()` replaced by `md5()` | ✅ flagged |
+| `register.php`: password saved as typed | ✅ flagged |
+| `login.php`: `password_verify()` replaced by `===` | ✅ flagged |
+| `save_score.php`: `hash_equals()` replaced by `!=` | ✅ flagged |
+
+### #12 File paths and web addresses: `file-path-from-request`, `web-address-from-request`
+
+**DVWA:** 8 findings, no false alarms, none of them in a lesson. The pages
+that show the source code (`view_source.php`, `view_source_all.php`) build a
+file path from the address bar: 6 real findings. The other 2 are on the
+`view_help.php` lines already reported by `code-from-request` (follow-ons).
+
+**EduAdapt:** quiet; it never builds a file path or a web address from
+visitor input. `web-address-from-request` finds nothing in either project,
+so it is checked by its 11 test cases only.
+
 ### #11 Errors shown to visitors: `db-error-shown-to-visitor`, `exception-message-shown-to-visitor`, `display-errors-enabled`, `phpinfo-left-in-code`
 
 EduAdapt before its error-handling fixes: 9 findings, all real leaks of
@@ -330,6 +361,7 @@ Since then:
 | 25 Dec | #4b missing login check (1 rule) | 114 | 103 | 9 | 2 |
 | 25 Dec | #8b role from the browser (2 rules) | 114 | 103 | 9 | 2 |
 | 25 Dec | #9 IDOR (1 rule) | 118 | 105 | 9 | 4 |
+| 25 Dec | #10 passwords (3 rules) and #12 file paths (2 rules) | 148 | 130 | 12 | 6 |
 
 **Correction:** the 20 Dec entry below said 45 findings for the 13 older
 rules. A re-run of the same 13 rule files on the same DVWA version gives
@@ -393,10 +425,10 @@ lessons: **45 findings, 43 real, 2 false alarms.**
 |---|---|---|---|
 | Pages or places that should be flagged | 23 | | 10 |
 | Flagged | 21 | | 10 |
-| Findings | | 118 | |
-| Real problems among them | | 105 | |
-| Follow-ons (a real problem reported again) | | 4 | |
-| False alarms now | 3 | 9 | 0 |
+| Findings | | 148 | |
+| Real problems among them | | 130 | |
+| Follow-ons (a real problem reported again) | | 6 | |
+| False alarms now | 3 | 12 | 0 |
 | False alarms found and fixed during development | 47 | | 18 |
 
 **Caveats.** These samples are small and were chosen by the author, and DVWA

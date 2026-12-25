@@ -6,6 +6,20 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 2026-12-25 — Rule families #10 (passwords) and #12 (file paths)
+
+**Added**
+- `rules/php/password-storage.yaml`: `weak-password-hash` (`ERROR`),
+  `plain-text-password` (`ERROR`) and `loose-secret-comparison` (`WARNING`).
+  35 test cases.
+- `rules/php/file-path.yaml`: `file-path-from-request` and
+  `web-address-from-request` (both `ERROR`). 28 test cases.
+
+**Changed**
+- `docs/RULES.md`: families #10 and #12 marked Tested, with what was left
+  out of the plan and why.
+- `docs/EVALUATION.md`: results for both families; updated totals.
+
 ### 2026-12-25 — Checks recognised in code outside functions
 
 **Fixed**

@@ -1,0 +1,784 @@
+# ------------------------------------------------------------------
+#  verifynd rule family #12: file paths and web addresses from input.
+#  See docs/RULES.md#12-file-paths-and-urls-from-input--cwe-22-cwe-918
+#
+#  file-path-from-request  the visitor chooses which file is read, written
+#                          or deleted
+#  web-address-from-request  the visitor chooses which web address the
+#                          server itself opens (SSRF)
+# ------------------------------------------------------------------
+rules:
+  - id: file-path-from-request
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    options:
+      # $list[$_GET['key']] picks from the app's own list: safe.
+      taint_assume_safe_indexes: true
+    message: >-
+      The visitor chooses which file this page reads, writes or deletes. With
+      ../ (go up one folder) in the name they can reach files outside the
+      folder you meant, such as config.php with the database password. If only
+      a file name is expected, use basename(), which drops every folder from
+      it: readfile('uploads/' . basename($_GET['file'])). Better: look the file
+      up in the database by its number, and check it belongs to this user.
+      Removing "../" from the text is not enough.
+    metadata:
+      category: security
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      confidence: HIGH
+      likelihood: HIGH
+      impact: HIGH
+      verifynd-family: 12
+      references:
+        - https://cwe.mitre.org/data/definitions/22.html
+        - https://owasp.org/www-community/attacks/Path_Traversal
+        - https://www.php.net/manual/en/function.basename.php
+    pattern-sources:
+      # Visitor input, unless that same field was already checked against a
+      # list: if (in_array($_GET['page'], $allowed)) { ... }
+      - pattern-either:
+          - patterns:
+              - pattern: $_GET[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_GET[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_GET[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_GET[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_GET[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_GET[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_GET[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_GET
+              - pattern-not-inside: $_GET[...]
+          - patterns:
+              - pattern: $_POST[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_POST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_POST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_POST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_POST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_POST[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_POST[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_POST
+              - pattern-not-inside: $_POST[...]
+          - patterns:
+              - pattern: $_REQUEST[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_REQUEST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_REQUEST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_REQUEST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_REQUEST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_REQUEST[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_REQUEST[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_REQUEST
+              - pattern-not-inside: $_REQUEST[...]
+          - patterns:
+              - pattern: $_COOKIE[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_COOKIE[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_COOKIE[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_COOKIE[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_COOKIE[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_COOKIE[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_COOKIE[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_COOKIE
+              - pattern-not-inside: $_COOKIE[...]
+          # The same visitor input, read with filter_input().
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, ...)
+                  - pattern: filter_input_array($TYPE)
+                  - patterns:
+                      - pattern: filter_input_array($TYPE, $FILTER, ...)
+                      - metavariable-regex:
+                          metavariable: $FILTER
+                          regex: ^FILTER_\w+$
+              - metavariable-regex:
+                  metavariable: $TYPE
+                  regex: ^INPUT_(GET|POST|COOKIE)$
+          - patterns:
+              - pattern: filter_input(INPUT_SERVER, $KEY, ...)
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
+          - patterns:
+              - pattern: $_SERVER[$KEY]
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
+    pattern-sanitizers:
+      # A variable checked against a fixed list, or against "letters and
+      # digits only" (no dots or slashes, so no way out of the folder).
+      # Lenient: the rule cannot tell whether the code stops on failure.
+      - patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+              - pattern: ctype_alnum($X)
+              - pattern: ctype_alpha($X)
+              - pattern: ctype_digit($X)
+              - patterns:
+                  - pattern: preg_match($RE, $X, ...)
+                  - metavariable-regex:
+                      metavariable: $RE
+                      regex: ^['"]([/#~])\^(\[[\w\\-]+\]|\\w|\\d)(\+|\{[\d,]+\})\$\1[iD]*['"]$
+          - focus-metavariable: $X
+        by-side-effect: true
+      # The same checks once more, for code outside any function. There the
+      # scanner forgets a check when the variable is next used in an
+      # assignment. So: after "if (check) ..." or "$ok = check", the variable
+      # is safe, unless something new is put in it.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... in_array($X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... in_array($X, ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... in_array($X, ...) ...>;
+                  ...
+              - pattern-inside: |
+                  if (<... array_key_exists($X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... array_key_exists($X, ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... array_key_exists($X, ...) ...>;
+                  ...
+              - pattern-inside: |
+                  if (<... ctype_alnum($X) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... ctype_alnum($X) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... ctype_alnum($X) ...>;
+                  ...
+              - pattern-inside: |
+                  if (<... ctype_alpha($X) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... ctype_alpha($X) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... ctype_alpha($X) ...>;
+                  ...
+              - pattern-inside: |
+                  if (<... ctype_digit($X) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... ctype_digit($X) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... ctype_digit($X) ...>;
+                  ...
+          - pattern-not-inside: |
+              if (<... in_array($X, ...) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... in_array($X, ...) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... in_array($X, ...) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... array_key_exists($X, ...) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... array_key_exists($X, ...) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... array_key_exists($X, ...) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... ctype_alnum($X) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... ctype_alnum($X) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... ctype_alnum($X) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... ctype_alpha($X) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... ctype_alpha($X) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... ctype_alpha($X) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... ctype_digit($X) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... ctype_digit($X) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... ctype_digit($X) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern: $X
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... preg_match($RE, $X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... preg_match($RE, $X, ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... preg_match($RE, $X, ...) ...>;
+                  ...
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^['"]([/#~])\^(\[[\w\\-]+\]|\\w|\\d)(\+|\{[\d,]+\})\$\1[iD]*['"]$
+          - pattern-not-inside: |
+              if (<... preg_match($RE, $X, ...) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... preg_match($RE, $X, ...) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... preg_match($RE, $X, ...) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern: $X
+      - pattern-either:
+          # PHP filters that only let a number, yes/no or IP address through.
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, $NAME, $FILTER, ...)
+                  - pattern: filter_input_array($TYPE, $FILTER, ...)
+                  - pattern: filter_var($X, $FILTER, ...)
+              - metavariable-regex:
+                  metavariable: $FILTER
+                  regex: ^FILTER_(VALIDATE_(INT|FLOAT|BOOL|BOOLEAN|IP)|SANITIZE_NUMBER_(INT|FLOAT))$
+          - pattern: intval(...)
+          - pattern: (int) $X
+          # Only a file name is left, without folders.
+          - pattern: basename(...)
+          - pattern: pathinfo($NAME, PATHINFO_BASENAME)
+          - pattern: pathinfo($NAME, PATHINFO_FILENAME)
+          - pattern: pathinfo($NAME, PATHINFO_EXTENSION)
+          - pattern: urlencode(...)
+          - pattern: rawurlencode(...)
+          - pattern: http_build_query(...)
+          - pattern: md5(...)
+          - pattern: sha1(...)
+          - pattern: hash(...)
+          - pattern: isset(...)
+          - pattern: empty(...)
+      # Inside the right folder: realpath() works out the real path, then the
+      # page checks how it starts.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... str_starts_with($X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... str_starts_with($X, ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... strpos($X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... strpos($X, ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... strncmp($X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... strncmp($X, ...) ...>) { ... } else { ... }
+                  ...
+          - pattern: $X
+      # The web address starts with a fixed site, so the visitor can only
+      # change what comes after it: "https://api.example.com/search?q=$q"
+      - patterns:
+          - pattern: $URL
+          - metavariable-regex:
+              metavariable: $URL
+              regex: (?s)^"https?://[^/"${\\]+/.*"$
+      - patterns:
+          - pattern: $PRE . $REST
+          - metavariable-regex:
+              metavariable: $PRE
+              regex: (?s)^['"]https?://[^/"'${\\]+/
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: readfile($PATH, ...)
+              - pattern: file_get_contents($PATH, ...)
+              - pattern: file($PATH, ...)
+              - pattern: fopen($PATH, ...)
+              - pattern: file_put_contents($PATH, ...)
+              - pattern: unlink($PATH, ...)
+              - pattern: rmdir($PATH, ...)
+              - pattern: mkdir($PATH, ...)
+              - pattern: scandir($PATH, ...)
+              - pattern: opendir($PATH, ...)
+              - pattern: glob($PATH, ...)
+              - pattern: show_source($PATH, ...)
+              - pattern: highlight_file($PATH, ...)
+              - pattern: parse_ini_file($PATH, ...)
+              - pattern: simplexml_load_file($PATH, ...)
+              - pattern: copy($PATH, ...)
+              - pattern: copy($FROM, $PATH, ...)
+              - pattern: rename($PATH, ...)
+              - pattern: rename($FROM, $PATH, ...)
+              - pattern: new SplFileObject($PATH, ...)
+          - focus-metavariable: $PATH
+
+  - id: web-address-from-request
+    languages: [php]
+    severity: ERROR
+    mode: taint
+    options:
+      # $list[$_GET['key']] picks from the app's own list: safe.
+      taint_assume_safe_indexes: true
+    message: >-
+      The visitor chooses which web address your server opens. This is called
+      SSRF (server-side request forgery): the request comes from your server,
+      so it can reach things the visitor cannot, such as admin pages that only
+      answer to the server itself (http://localhost/...). Allow only sites you
+      know: if (!in_array(parse_url($url, PHP_URL_HOST), ['api.example.com'],
+      true)) { exit; }. FILTER_VALIDATE_URL only checks that it looks like an
+      address.
+    metadata:
+      category: security
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 12
+      references:
+        - https://cwe.mitre.org/data/definitions/918.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    pattern-sources:
+      # Visitor input, unless that same field was already checked against a
+      # list: if (in_array($_GET['page'], $allowed)) { ... }
+      - pattern-either:
+          - patterns:
+              - pattern: $_GET[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_GET[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_GET[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_GET[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_GET[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_GET[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_GET[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_GET
+              - pattern-not-inside: $_GET[...]
+          - patterns:
+              - pattern: $_POST[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_POST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_POST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_POST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_POST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_POST[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_POST[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_POST
+              - pattern-not-inside: $_POST[...]
+          - patterns:
+              - pattern: $_REQUEST[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_REQUEST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_REQUEST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_REQUEST[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_REQUEST[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_REQUEST[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_REQUEST[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_REQUEST
+              - pattern-not-inside: $_REQUEST[...]
+          - patterns:
+              - pattern: $_COOKIE[$K]
+              - pattern-not-inside: |
+                  if (<... in_array($_COOKIE[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... in_array($_COOKIE[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_COOKIE[$K], ...) ...>) { ... }
+              - pattern-not-inside: |
+                  if (<... array_key_exists($_COOKIE[$K], ...) ...>) { ... } else { ... }
+              - pattern-not-inside: |
+                  if (!in_array($_COOKIE[$K], ...)) { ... exit; }
+                  ...
+              - pattern-not-inside: |
+                  if (!array_key_exists($_COOKIE[$K], ...)) { ... exit; }
+                  ...
+          - patterns:
+              - pattern: $_COOKIE
+              - pattern-not-inside: $_COOKIE[...]
+          # The same visitor input, read with filter_input().
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, ...)
+                  - pattern: filter_input_array($TYPE)
+                  - patterns:
+                      - pattern: filter_input_array($TYPE, $FILTER, ...)
+                      - metavariable-regex:
+                          metavariable: $FILTER
+                          regex: ^FILTER_\w+$
+              - metavariable-regex:
+                  metavariable: $TYPE
+                  regex: ^INPUT_(GET|POST|COOKIE)$
+          - patterns:
+              - pattern: filter_input(INPUT_SERVER, $KEY, ...)
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
+          - patterns:
+              - pattern: $_SERVER[$KEY]
+              - metavariable-regex:
+                  metavariable: $KEY
+                  regex: ^['"](QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|HTTP_\w+)['"]$
+    pattern-sanitizers:
+      # A variable checked against a fixed list, or against "letters and
+      # digits only" (no dots or slashes, so no way out of the folder).
+      # Lenient: the rule cannot tell whether the code stops on failure.
+      - patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+              - pattern: ctype_alnum($X)
+              - pattern: ctype_alpha($X)
+              - pattern: ctype_digit($X)
+              - patterns:
+                  - pattern: preg_match($RE, $X, ...)
+                  - metavariable-regex:
+                      metavariable: $RE
+                      regex: ^['"]([/#~])\^(\[[\w\\-]+\]|\\w|\\d)(\+|\{[\d,]+\})\$\1[iD]*['"]$
+          - focus-metavariable: $X
+        by-side-effect: true
+      # The same checks once more, for code outside any function. There the
+      # scanner forgets a check when the variable is next used in an
+      # assignment. So: after "if (check) ..." or "$ok = check", the variable
+      # is safe, unless something new is put in it.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... in_array($X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... in_array($X, ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... in_array($X, ...) ...>;
+                  ...
+              - pattern-inside: |
+                  if (<... array_key_exists($X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... array_key_exists($X, ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... array_key_exists($X, ...) ...>;
+                  ...
+              - pattern-inside: |
+                  if (<... ctype_alnum($X) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... ctype_alnum($X) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... ctype_alnum($X) ...>;
+                  ...
+              - pattern-inside: |
+                  if (<... ctype_alpha($X) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... ctype_alpha($X) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... ctype_alpha($X) ...>;
+                  ...
+              - pattern-inside: |
+                  if (<... ctype_digit($X) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... ctype_digit($X) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... ctype_digit($X) ...>;
+                  ...
+          - pattern-not-inside: |
+              if (<... in_array($X, ...) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... in_array($X, ...) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... in_array($X, ...) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... array_key_exists($X, ...) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... array_key_exists($X, ...) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... array_key_exists($X, ...) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... ctype_alnum($X) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... ctype_alnum($X) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... ctype_alnum($X) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... ctype_alpha($X) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... ctype_alpha($X) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... ctype_alpha($X) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... ctype_digit($X) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... ctype_digit($X) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... ctype_digit($X) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern: $X
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... preg_match($RE, $X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... preg_match($RE, $X, ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $RESULT = <... preg_match($RE, $X, ...) ...>;
+                  ...
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^['"]([/#~])\^(\[[\w\\-]+\]|\\w|\\d)(\+|\{[\d,]+\})\$\1[iD]*['"]$
+          - pattern-not-inside: |
+              if (<... preg_match($RE, $X, ...) ...>) { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              if (<... preg_match($RE, $X, ...) ...>) { ... } else { ... }
+              ...
+              $X = $NEW;
+              ...
+          - pattern-not-inside: |
+              $RESULT = <... preg_match($RE, $X, ...) ...>;
+              ...
+              $X = $NEW;
+              ...
+          - pattern: $X
+      - pattern-either:
+          # PHP filters that only let a number, yes/no or IP address through.
+          - patterns:
+              - pattern-either:
+                  - pattern: filter_input($TYPE, $NAME, $FILTER, ...)
+                  - pattern: filter_input_array($TYPE, $FILTER, ...)
+                  - pattern: filter_var($X, $FILTER, ...)
+              - metavariable-regex:
+                  metavariable: $FILTER
+                  regex: ^FILTER_(VALIDATE_(INT|FLOAT|BOOL|BOOLEAN|IP)|SANITIZE_NUMBER_(INT|FLOAT))$
+          - pattern: intval(...)
+          - pattern: (int) $X
+          - pattern: urlencode(...)
+          - pattern: rawurlencode(...)
+          - pattern: http_build_query(...)
+          - pattern: md5(...)
+          - pattern: sha1(...)
+          - pattern: hash(...)
+          - pattern: isset(...)
+          - pattern: empty(...)
+      # The site's name is checked against a fixed list.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... in_array(parse_url($X, ...), ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... in_array(parse_url($X, ...), ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $H = parse_url($X, ...);
+                  ...
+                  if (<... in_array($H, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  $H = parse_url($X, ...);
+                  ...
+                  if (<... in_array($H, ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $H = parse_url($X);
+                  ...
+                  if (<... in_array($H['host'], ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  $H = parse_url($X);
+                  ...
+                  if (<... in_array($H['host'], ...) ...>) { ... } else { ... }
+                  ...
+              - pattern-inside: |
+                  $H = <... parse_url($X, ...) ...>;
+                  ...
+                  if (<... in_array($H, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  $H = <... parse_url($X, ...) ...>;
+                  ...
+                  if (<... in_array($H, ...) ...>) { ... } else { ... }
+                  ...
+          - pattern: $X
+      # The web address starts with a fixed site, so the visitor can only
+      # change what comes after it: "https://api.example.com/search?q=$q"
+      - patterns:
+          - pattern: $URL
+          - metavariable-regex:
+              metavariable: $URL
+              regex: (?s)^"https?://[^/"${\\]+/.*"$
+      - patterns:
+          - pattern: $PRE . $REST
+          - metavariable-regex:
+              metavariable: $PRE
+              regex: (?s)^['"]https?://[^/"'${\\]+/
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: curl_init($PATH)
+              - pattern: curl_setopt($CH, CURLOPT_URL, $PATH)
+              - pattern: get_headers($PATH, ...)
+              - pattern: fsockopen($PATH, ...)
+              - pattern: pfsockopen($PATH, ...)
+              - pattern: stream_socket_client($PATH, ...)
+          - focus-metavariable: $PATH
