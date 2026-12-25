@@ -6,6 +6,19 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 2026-12-25 — Rule 4b: data changed without a login check
+
+**Added**
+- `rules/php/missing-login-check.yaml`: `data-change-without-login-check`
+  (`WARNING`, audit): a page that takes visitor input and changes data, with
+  no sign of a login check anywhere in the file. 18 test cases in 17 files.
+
+**Changed**
+- `docs/RULES.md`: family #4 marked Tested, with what counts as a check and
+  what the rule cannot see. All of Tier 1 is now covered.
+- `docs/EVALUATION.md`: results for rule 4b, including three false alarms
+  and one miss on DVWA; updated totals.
+
 ### 2026-12-25 — Rule family #7: running code the visitor sent
 
 **Added**

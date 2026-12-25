@@ -193,6 +193,31 @@ all three versions.
   piece clear the whole list and still did not work; the final one checks
   piece by piece, and flags a list where only some pieces were checked.
 
+### #4b Data changed without a login check: `data-change-without-login-check`
+
+**EduAdapt:** quiet on all three versions. To make sure that means "checks
+found" and not "nothing noticed", every `$_SESSION` in a scratch copy was
+renamed, which breaks every login check. The rule then flagged all 15 pages
+that change data and need a login, and nothing else. It correctly left out
+`login.php`, `register.php` and the shared helper file.
+
+**DVWA:** 3 findings, all false alarms, and one known miss.
+
+- *False alarms:* the low, medium and high upload lessons save a file with
+  no check of their own. They are pieces loaded by a page that does check.
+- *Miss:* `authbypass/change_user_details.php` lets any visitor change user
+  details below the *impossible* level. It does call `dvwaCurrentUser()`,
+  but only acts on it at that level. The rule sees a check and stops there.
+
+**Changed because of this evaluation:**
+- Pieces of a page that write to the database but never connect to it are
+  now skipped (3 false alarms in DVWA's stored XSS lesson).
+- `dvwaPageStartup(array('authenticated'))` now counts as a check (1 false
+  alarm).
+- In the scratch copy, `save_problem.php` was missed at first, because it
+  calls `ea_admin_subjects()`, which has "admin" in its name but checks
+  nothing. A name now needs a checking word too (`is`, `require`, `check`).
+
 ### #8a Request fields turned into variables: `extract-from-request`, `request-fields-to-variables`
 
 EduAdapt: none present, none flagged.
@@ -223,13 +248,14 @@ All 15 rules on every DVWA page: **101 findings: 93 real, 6 false alarms,
 2 follow-ons** (a real problem reported a second time where an
 already-reported block of HTML is printed again).
 
-Since then, with the same 6 false alarms and 2 follow-ons:
+Since then, with the same 2 follow-ons:
 
-| Date | Rules added | Findings | Real |
-|---|---|---|---|
-| 22 Dec | #5 column and table names (1 rule) | 101 | 93 |
-| 22 Dec | #6 include paths (2 rules) | 102 | 94 |
-| 25 Dec | #7 running code (3 rules) | 111 | 103 |
+| Date | Rules added | Findings | Real | False alarms |
+|---|---|---|---|---|
+| 22 Dec | #5 column and table names (1 rule) | 101 | 93 | 6 |
+| 22 Dec | #6 include paths (2 rules) | 102 | 94 | 6 |
+| 25 Dec | #7 running code (3 rules) | 111 | 103 | 6 |
+| 25 Dec | #4b missing login check (1 rule) | 114 | 103 | 9 |
 
 **Correction:** the 20 Dec entry below said 45 findings for the 13 older
 rules. A re-run of the same 13 rule files on the same DVWA version gives
@@ -289,15 +315,15 @@ lessons: **45 findings, 43 real, 2 false alarms.**
 
 ## Running totals
 
-| | DVWA: SQL injection, upload, XSS, file inclusion, command injection and API health lessons | DVWA: all pages, all rules | EduAdapt |
+| | DVWA: SQL injection, upload, XSS, file inclusion, command injection, API health and auth bypass lessons | DVWA: all pages, all rules | EduAdapt |
 |---|---|---|---|
-| Pages or places that should be flagged | 19 | | 10 |
+| Pages or places that should be flagged | 20 | | 10 |
 | Flagged | 19 | | 10 |
-| Findings | | 111 | |
+| Findings | | 114 | |
 | Real problems among them | | 103 | |
 | Follow-ons (a real problem reported again) | | 2 | |
-| False alarms now | 0 | 6 | 0 |
-| False alarms found and fixed during development | 41 | | 16 |
+| False alarms now | 3 | 9 | 0 |
+| False alarms found and fixed during development | 45 | | 16 |
 
 **Caveats.** These samples are small and were chosen by the author, and DVWA
 is built to be vulnerable, so these figures show the rules work as intended.

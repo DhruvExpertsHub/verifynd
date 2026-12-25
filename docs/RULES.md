@@ -69,7 +69,7 @@ not followed.
 | 1 | SQL injection in `mysqli` queries | 1 | ERROR | Taint | High | Partial | **Tested** |
 | 2 | Cross-site scripting (XSS) in PHP output | 1 | ERROR / WARNING | Taint | Medium–high | Partial | **Tested** |
 | 3 | Unrestricted file upload | 1 | ERROR | Taint + pattern | High | **None** | **Tested** |
-| 4 | Missing login/role check; redirect without `exit` | 1 | WARNING | Audit + pattern | Low–medium / high | **None** | **4a Tested** |
+| 4 | Missing login/role check; redirect without `exit` | 1 | WARNING | Audit + pattern | Low–medium / high | **None** | **Tested** |
 | 5 | SQL identifier injection (`ORDER BY $_GET[...]`) | 1 | ERROR | Taint | High | Incidental | **Tested** |
 | 6 | `include` / `require` built from input | 1 | ERROR / WARNING | Taint + audit | High / medium | Yes | **Tested** |
 | 7 | Running code: `eval`, shell commands, `unserialize` | 1 | ERROR | Taint | High | Mostly | **Tested** |
@@ -253,18 +253,41 @@ by `exit;`. A redirect only *asks* the browser to leave; without `exit`
 the page is still built and sent.
 
 **How the rule finds it:** (a) a precise pattern for `header("Location...")`
-not followed by `exit`/`die`. (b) An audit, limited to folders like
-`admin/` and `teacher/`, for files that write to the database, delete or
-upload with no `$_SESSION` check and no `require` of a guard-like file.
-(b) is low–medium reliability, because the real check may live elsewhere.
+not followed by `exit`/`die`. (b) An audit that reads a whole file and warns
+when it changes data (an SQL write, a deleted file or a saved upload), takes
+visitor input, and shows no sign of a login check. (b) is low–medium
+reliability, because the real check may live elsewhere.
 
-**Written so far:** (a) as `redirect-without-exit` in
+**(a)** is `redirect-without-exit` in
 [`rules/php/missing-access-check.yaml`](../rules/php/missing-access-check.yaml),
 with 16 test cases. It accepts an `exit` later in the same branch or
 straight after the whole `if`/`else`, and ignores a redirect on the last
 line of a script (as in a logout page), which has nothing after it to leak.
 On EduAdapt's 28 redirects it reports none, after one fix for the
-"exit after the whole if/else" shape found there. (b) is planned.
+"exit after the whole if/else" shape found there.
+
+**(b)** is `data-change-without-login-check` in
+[`rules/php/missing-login-check.yaml`](../rules/php/missing-login-check.yaml),
+with 18 test cases in 17 small files (the rule judges a file as a whole, so
+each case needs its own). It reports a file once. The plan was to look only
+in folders like `admin/`, but many student projects keep every page in one
+folder, so it looks everywhere. Any of these counts as a sign of a check:
+
+- reading `$_SESSION`; only storing something in it, such as a "Deleted!"
+  message, does not count;
+- loading a file named like a check (`auth.php`, `check_login.php`);
+- calling a function named like a check (`require_login()`, `isAdmin()`), but
+  not `add_admin()`;
+- checking a password or an access token, or running only on the command
+  line.
+
+Skipped: pages used without an account, going by file name (`login`,
+`register`, `contact` ...), files of helper functions, and pieces of a page
+that could not work when opened alone.
+
+It is lenient: it sees *a* sign of a check, not whether the check is right,
+comes first, or tests the role. "Logged in, but not an admin" is not
+detected. Pages that only *show* private data are not covered either.
 
 **Why fourth, and why new:** broken access control is OWASP's #1 for 2025
 ([OWASP A01:2025][owasp-a01]), missing authorisation rose to #4 in the CWE

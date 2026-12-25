@@ -1,8 +1,8 @@
 # ------------------------------------------------------------------
 #  verifynd rule family #4: pages that do not stop people who are
 #  not allowed in. See docs/RULES.md#4-missing-login-or-role-check
-#  (4a, this file: redirect without exit. 4b, the missing-guard
-#  audit, comes later.)
+#  (4a, this file: redirect without exit. 4b, no login check at all, is
+#  in missing-login-check.yaml.)
 # ------------------------------------------------------------------
 rules:
   - id: redirect-without-exit

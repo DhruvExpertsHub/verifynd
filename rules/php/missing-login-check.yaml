@@ -1,0 +1,74 @@
+# ------------------------------------------------------------------
+#  verifynd rule family #4b: pages that change data without checking who
+#  is asking. See docs/RULES.md#4-missing-login-or-role-check--cwe-862-cwe-698
+#
+#  The other rules look for something dangerous that IS in the code.
+#  This one looks for something that is MISSING, so it reads the whole
+#  file: "changes data" + "takes visitor input" + "no sign of a login
+#  check anywhere". It reports a file once, at its first change.
+# ------------------------------------------------------------------
+rules:
+  - id: data-change-without-login-check
+    languages: [php]
+    severity: WARNING
+    message: >-
+      This page changes stored data (or files), but nothing in it checks who
+      is asking. Anyone who knows the page's address may be able to use it
+      without logging in. Check the login, and the role if only some users may
+      do this, at the top of the page, before anything else:
+      if (($_SESSION['role'] ?? '') !== 'admin') { http_response_code(403); exit; }
+      If the check is in a file this page loads, or the page is meant to be
+      open to everyone (such as a contact form), you can ignore this.
+    metadata:
+      category: security
+      cwe: ["CWE-862: Missing Authorization"]
+      confidence: LOW
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 4
+      verifynd-kind: audit
+      references:
+        - https://cwe.mitre.org/data/definitions/862.html
+        - https://owasp.org/Top10/2025/A01_2025-Broken_Access_Control/
+        - https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+    paths:
+      # Pages that people use before they have an account, or without one.
+      exclude:
+        - "login*.php"
+        - "*login.php"
+        - "signin*.php"
+        - "logout*.php"
+        - "register*.php"
+        - "registration*.php"
+        - "signup*.php"
+        - "forgot*.php"
+        - "reset*.php"
+        - "activate*.php"
+        - "verify*.php"
+        - "contact*.php"
+        - "subscribe*.php"
+        - "install*.php"
+        - "setup*.php"
+    patterns:
+      # The first place where the file changes data: an SQL text that starts
+      # with INSERT, UPDATE ..., a deleted file or a saved upload. SQL words
+      # in capitals or small letters only, so "Delete from your list" on a
+      # button is not mistaken for SQL.
+      - pattern-regex: (?s)\A(?:(?!["']\s*(?:(?:INSERT|insert)\s+(?:(?:IGNORE|ignore)\s+)?(?:INTO|into)|(?:REPLACE|replace)\s+(?:INTO|into)|(?:UPDATE|update)\s+\S+\s+(?:SET|set)|(?:DELETE|delete)\s+(?:FROM|from)|(?:TRUNCATE|truncate)|(?:DROP|drop)\s+(?:TABLE|table))\s|\b(?:unlink|move_uploaded_file)\s*\().)*+\K(?:["']\s*(?:(?:INSERT|insert)\s+(?:(?:IGNORE|ignore)\s+)?(?:INTO|into)|(?:REPLACE|replace)\s+(?:INTO|into)|(?:UPDATE|update)\s+\S+\s+(?:SET|set)|(?:DELETE|delete)\s+(?:FROM|from)|(?:TRUNCATE|truncate)|(?:DROP|drop)\s+(?:TABLE|table))\s|\b(?:unlink|move_uploaded_file)\s*\()
+      # Only pages that take visitor input. A file of helper functions does not.
+      - pattern-not-regex: (?s)\A(?!.*(?:\$_(?:GET|POST|REQUEST|FILES)\b|php://input|\bfilter_input)).*\z
+      # Reads the session. Only storing something in it, such as a "Deleted!"
+      # message, is not a check. Neither is a comment.
+      - pattern-not-regex: (?s)\A(?:.*\n)?(?![ \t]*(?://|\#|\*|/\*))[^\n]*\$_SESSION\b(?!\s*(?:\[[^\]\n]*\]\s*)+=[^=]).*\z
+      # Loads a file whose name says it checks: auth.php, check_login.php ...
+      - pattern-not-regex: (?is)\A(?:.*\n)?(?![ \t]*(?://|\#|\*|/\*))[^\n]*\b(?:include|require)(?:_once)?\b[^;\n]*(?:auth(?!or(?:s|_|\b))|guard|login|session|protect|secur|middleware|access|permission|restrict)[^;\n/]*\.php.*\z
+      # Calls a function whose name says it checks: require_login(), isAdmin(),
+      # check_role() ... "admin" or "role" alone is not enough: add_admin().
+      - pattern-not-regex: (?is)\A(?:.*\n)?(?![ \t]*(?://|\#|\*|/\*))[^\n]*(?:\b\w*(?:auth(?!or(?:s|_|\b))|login|logged|guard|current_?user)\w*|\b(?:[a-z0-9]+_)*(?:is|has|can|require|check|ensure|assert|verify|must|allow|deny|validate|restrict|enforce|protect)_?\w*(?:admin|role|permission|access)\w*|\b\w*(?-i:Is|Has|Can|Require|Check|Ensure|Assert|Verify|Must|Allow|Deny|Validate|Restrict|Enforce|Protect)\w*(?:admin|role|permission|access)\w*|\b\w*(?:admin|role|permission|access)_?(?:only|required|check)\w*)\s*\(.*\z
+      # Says "authenticated" to a start-up function: page_start(['authenticated'])
+      - pattern-not-regex: (?is)\A(?:.*\n)?(?![ \t]*(?://|\#|\*|/\*))[^\n]*\w\s*\([^;\n]*["']auth(?:enticated)?["'].*\z
+      # A piece of a page: it writes to the database but neither connects to
+      # it nor loads another file, so it cannot work when opened by itself.
+      - pattern-not-regex: (?is)\A(?!.*(?:\b(?:include|require)(?:_once)?\b|\bmysqli_connect\s*\(|\bnew\s+\\?(?:mysqli|PDO)\b|\bunlink\s*\(|\bmove_uploaded_file\s*\()).*\z
+      # Checks a password or an access token, or only runs on the command line.
+      - pattern-not-regex: (?is)\A.*(?:\bpassword_verify\s*\(|\bAuth\s*::|\$auth\s*->|PHP_AUTH_|HTTP_AUTHORIZATION|\bphp_sapi_name\s*\(|\bPHP_SAPI\b).*\z
