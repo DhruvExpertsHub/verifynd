@@ -1,0 +1,251 @@
+# ------------------------------------------------------------------
+#  verifynd rule family #9: IDOR (Insecure Direct Object Reference), a
+#  page that opens whoever's record the browser asks for.
+#  See docs/RULES.md#9-idor-trusting-user_id-from-the-request--cwe-639
+#
+#  An audit: it follows a person's ID from the request to the database and
+#  warns when it sees no sign that the page compares it with the login.
+# ------------------------------------------------------------------
+rules:
+  - id: person-id-from-request
+    languages: [php]
+    severity: WARNING
+    mode: taint
+    options:
+      taint_assume_safe_indexes: true
+    message: >-
+      The browser says whose record to open or change, and this page shows no
+      sign of checking that it belongs to the person who is logged in. By
+      changing the number (student_id=5 to 6) someone may reach another
+      person's data. (int) and prepared statements do not stop this. For a
+      person's own data, use $_SESSION['user_id'] instead. For other people's,
+      add the login to the query, e.g. WHERE student_id = ? AND teacher_id = ?,
+      with $_SESSION['user_id'] as the teacher. If this data is meant to be
+      open to everyone here, you can ignore this.
+    metadata:
+      category: security
+      cwe: ["CWE-639: Authorization Bypass Through User-Controlled Key"]
+      confidence: LOW
+      likelihood: MEDIUM
+      impact: HIGH
+      verifynd-family: 9
+      verifynd-kind: audit
+      references:
+        - https://cwe.mitre.org/data/definitions/639.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Insecure_Direct_Object_Reference_Prevention_Cheat_Sheet.html
+    pattern-sources:
+      # REQUEST: anything the visitor sends.
+      - label: REQUEST
+        pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: file_get_contents("php://input")
+          - patterns:
+              - pattern: filter_input_array($TYPE, ...)
+              - metavariable-regex:
+                  metavariable: $TYPE
+                  regex: ^INPUT_(GET|POST|COOKIE)$
+      # PERSON: the part of it named like a person's ID: $_GET['student_id']
+      - label: PERSON
+        requires: REQUEST
+        patterns:
+          - pattern: $DATA[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: (?i)^['\"](uid|(user|student|stud|learner|pupil|teacher|tutor|staff|customer|client|patient|doctor|employee|emp|member|parent|owner|account|admin|profile)_?id)['\"]$
+      - label: PERSON
+        requires: REQUEST
+        pattern-either:
+          - pattern: "$DATA->user_id"
+          - pattern: "$DATA->student_id"
+          - pattern: "$DATA->learner_id"
+          - pattern: "$DATA->teacher_id"
+          - pattern: "$DATA->customer_id"
+          - pattern: "$DATA->patient_id"
+          - pattern: "$DATA->employee_id"
+          - pattern: "$DATA->member_id"
+          - pattern: "$DATA->owner_id"
+          - pattern: "$DATA->account_id"
+      - label: PERSON
+        patterns:
+          - pattern: filter_input($TYPE, $KEY, ...)
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: (?i)^['\"](uid|(user|student|stud|learner|pupil|teacher|tutor|staff|customer|client|patient|doctor|employee|emp|member|parent|owner|account|admin|profile)_?id)['\"]$
+    pattern-sanitizers:
+      # Used together with the login's own ID, in one query or one function
+      # call: bind_param('ii', $student_id, $teacher_id). From then on the ID
+      # counts as checked. Lenient: the rule cannot read what the call does.
+      - patterns:
+          - pattern-inside: |
+              $ME = <... $_SESSION[$MYKEY] ...>;
+              ...
+          - metavariable-regex:
+              metavariable: $MYKEY
+              regex: (?i)^['\"]\w*(id|user|login|email)\w*['\"]$
+          - pattern-either:
+              - pattern: "$F(..., $ID, ..., $ME, ...)"
+              - pattern: "$O->$M(..., $ID, ..., $ME, ...)"
+              - pattern: "$O->execute([..., $ID, ..., $ME, ...])"
+              - pattern: "$O->execute([..., $K1 => $ID, ..., $K2 => $ME, ...])"
+              - pattern: "$F(..., $ME, ..., $ID, ...)"
+              - pattern: "$O->$M(..., $ME, ..., $ID, ...)"
+              - pattern: "$O->execute([..., $ME, ..., $ID, ...])"
+              - pattern: "$O->execute([..., $K1 => $ME, ..., $K2 => $ID, ...])"
+          - focus-metavariable: $ID
+        by-side-effect: true
+      - patterns:
+          - pattern-either:
+              - pattern: "$F(..., $ID, ..., <... $_SESSION[$MYKEY] ...>, ...)"
+              - pattern: "$O->$M(..., $ID, ..., <... $_SESSION[$MYKEY] ...>, ...)"
+              - pattern: "$O->execute([..., $ID, ..., <... $_SESSION[$MYKEY] ...>, ...])"
+              - pattern: "$O->execute([..., $K1 => $ID, ..., $K2 => <... $_SESSION[$MYKEY] ...>, ...])"
+              - pattern: "$F(..., <... $_SESSION[$MYKEY] ...>, ..., $ID, ...)"
+              - pattern: "$O->$M(..., <... $_SESSION[$MYKEY] ...>, ..., $ID, ...)"
+              - pattern: "$O->execute([..., <... $_SESSION[$MYKEY] ...>, ..., $ID, ...])"
+              - pattern: "$O->execute([..., $K1 => <... $_SESSION[$MYKEY] ...>, ..., $K2 => $ID, ...])"
+          - metavariable-regex:
+              metavariable: $MYKEY
+              regex: (?i)^['\"]\w*(id|user|login|email)\w*['\"]$
+          - focus-metavariable: $ID
+        by-side-effect: true
+      # ... and so does what that call returns.
+      - patterns:
+          - pattern-inside: |
+              $ME = <... $_SESSION[$MYKEY] ...>;
+              ...
+          - metavariable-regex:
+              metavariable: $MYKEY
+              regex: (?i)^['\"]\w*(id|user|login|email)\w*['\"]$
+          - pattern-either:
+              - pattern: "$RESULT = $F(..., $ID, ..., $ME, ...)"
+              - pattern: "$RESULT = $O->$M(..., $ID, ..., $ME, ...)"
+              - pattern: "$RESULT = $F(..., $ME, ..., $ID, ...)"
+              - pattern: "$RESULT = $O->$M(..., $ME, ..., $ID, ...)"
+          - focus-metavariable: $RESULT
+        by-side-effect: true
+      # The same again for code outside any function. There the scanner
+      # forgets a check when the value is next used in an assignment, so this
+      # says it in another way: after the call, the ID counts as checked.
+      - patterns:
+          - pattern-inside: |
+              $ME = <... $_SESSION[$MYKEY] ...>;
+              ...
+          - metavariable-regex:
+              metavariable: $MYKEY
+              regex: (?i)^['\"]\w*(id|user|login|email)\w*['\"]$
+          - pattern-either:
+              - pattern-inside: |
+                  $F(..., $ID, ..., $ME, ...);
+                  ...
+              - pattern-inside: |
+                  $RESULT = $F(..., $ID, ..., $ME, ...);
+                  ...
+              - pattern-inside: |
+                  $O->$M(..., $ID, ..., $ME, ...);
+                  ...
+              - pattern-inside: |
+                  $RESULT = $O->$M(..., $ID, ..., $ME, ...);
+                  ...
+              - pattern-inside: |
+                  $O->execute([..., $ID, ..., $ME, ...]);
+                  ...
+              - pattern-inside: |
+                  $RESULT = $O->execute([..., $ID, ..., $ME, ...]);
+                  ...
+              - pattern-inside: |
+                  $O->execute([..., $K1 => $ID, ..., $K2 => $ME, ...]);
+                  ...
+              - pattern-inside: |
+                  $RESULT = $O->execute([..., $K1 => $ID, ..., $K2 => $ME, ...]);
+                  ...
+              - pattern-inside: |
+                  $F(..., $ME, ..., $ID, ...);
+                  ...
+              - pattern-inside: |
+                  $RESULT = $F(..., $ME, ..., $ID, ...);
+                  ...
+              - pattern-inside: |
+                  $O->$M(..., $ME, ..., $ID, ...);
+                  ...
+              - pattern-inside: |
+                  $RESULT = $O->$M(..., $ME, ..., $ID, ...);
+                  ...
+              - pattern-inside: |
+                  $O->execute([..., $ME, ..., $ID, ...]);
+                  ...
+              - pattern-inside: |
+                  $RESULT = $O->execute([..., $ME, ..., $ID, ...]);
+                  ...
+              - pattern-inside: |
+                  $O->execute([..., $K1 => $ME, ..., $K2 => $ID, ...]);
+                  ...
+              - pattern-inside: |
+                  $RESULT = $O->execute([..., $K1 => $ME, ..., $K2 => $ID, ...]);
+                  ...
+          - pattern: $ID
+      - patterns:
+          - pattern-inside: |
+              if (<... in_array($ID, ...) ...>) { ... }
+              ...
+          - pattern: $ID
+      # Looked up in a list, e.g. the teacher's own students.
+      - patterns:
+          - pattern-either:
+              - pattern: in_array($ID, ...)
+              - pattern: array_key_exists($ID, ...)
+          - focus-metavariable: $ID
+        by-side-effect: true
+      - pattern-either:
+          - pattern: isset(...)
+          - pattern: empty(...)
+    pattern-sinks:
+      - requires: PERSON
+        patterns:
+          - pattern-either:
+              # Sent to the database with a prepared statement.
+              - patterns:
+                  - pattern-either:
+                      - pattern: $S->bind_param($TYPES, ..., $VALUE, ...)
+                      - pattern: mysqli_stmt_bind_param($S, $TYPES, ..., $VALUE, ...)
+                      - pattern: $S->bindParam($NAME, $VALUE, ...)
+                      - pattern: $S->bindValue($NAME, $VALUE, ...)
+                      - pattern: $S->execute($VALUE)
+                      - pattern: $C->execute_query($SQL, $VALUE)
+                      - pattern: mysqli_execute_query($C, $SQL, $VALUE)
+                  - focus-metavariable: $VALUE
+              # Written inside the SQL text, or glued on. Not when it is only
+              # noted in a log table.
+              - patterns:
+                  - pattern: $SQL
+                  - metavariable-regex:
+                      metavariable: $SQL
+                      regex: (?is)^"(?!\s*insert\s+into\s+\S*(?:log|audit|history))\s*(select|insert|update|delete|replace)\b(?:[^"\\]|\\.)*"$
+              - patterns:
+                  - pattern: $SQL . $VALUE
+                  - metavariable-regex:
+                      metavariable: $SQL
+                      regex: (?is)^["']\s*(select|insert|update|delete|replace)\b
+                  - focus-metavariable: $VALUE
+              # Handed to one of the app's own functions with the database
+              # connection: get_progress($conn, $student_id)
+              - patterns:
+                  - pattern: $F($CONN, ..., $VALUE, ...)
+                  - metavariable-regex:
+                      metavariable: $CONN
+                      regex: (?i)^\$(conn|connection|con|db|dbh|pdo|mysqli|link)$
+                  - metavariable-regex:
+                      metavariable: $F
+                      regex: ^(?!mysqli_)\w+$
+                  - focus-metavariable: $VALUE
+          # An admin page: admins may open anyone's record.
+          - pattern-not-regex: (?is)\A(?:.*\n)?(?![ \t]*(?://|\#|\*|/\*))[^\n]*(?:\$_SESSION\b(?!\s*(?:\[[^\]\n]*\]\s*)+=[^=])[^;\n]*admin|\b(?:[a-z0-9]+_)*(?:is|require|check|ensure|assert|verify|must|only)_?(?:\w*_)?admin\w*\s*\(|\b(?-i:is|require|check|ensure|assert|verify|must|only)(?-i:Admin)\w*\s*\(|\b(?:include|require)(?:_once)?\b[^;\n]*admin[^;\n/]*(?:auth|check|guard|login|only|session)[^;\n/]*\.php).*\z
+          # Somewhere the page compares an ID with the login's own ID, before
+          # or after fetching: if ($row['student_id'] != $_SESSION['user_id'])
+          - pattern-not-regex: (?is)\A.*\$_SESSION\s*\[\s*["'](?!role)\w*(?:id|user|login|email)\w*["']\s*\]\s*\)?\s*[!=]==?\s*[(\w\s]*\$.*\z
+          - pattern-not-regex: (?is)\A.*\$\w+(?:\[[^\]\n]*\]|->\w+)*\s*\)?\s*[!=]==?\s*(?:\(int\)\s*|intval\s*\(\s*)?\$_SESSION\s*\[\s*["'](?!role)\w*(?:id|user|login|email)\w*["'].*\z
+          # The same, with the login's ID kept in a variable first.
+          - pattern-not-regex: (?is)\A.*(\$\w+)\s*=[^;=\n][^;\n]*\$_SESSION\s*\[\s*["'](?!role)\w*(?:id|user|login|email)\w*["'][^;\n]*;.*(?:\1\b\s*[!=]==?\s*\$|\$\w+(?:\[[^\]\n]*\]|->\w+)*\s*[!=]==?\s*\1\b).*\z
+          - pattern-not-regex: (?is)\A.*(?:\$(?:current|logged|auth)\w*\s*[!=]==?\s*\$|\$\w+(?:\[[^\]\n]*\]|->\w+)*\s*[!=]==?\s*\$(?:current|logged|auth)\w*).*\z

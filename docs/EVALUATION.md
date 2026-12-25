@@ -245,6 +245,37 @@ but only displays it, so the cookie rule is correctly quiet.
 `in_array($raw, [...], true) ? $raw : 'learner'`. Fixed and kept as a test
 case.
 
+### #9 IDOR: `person-id-from-request`
+
+| DVWA page | Level | Expected | Result |
+|---|---|---|---|
+| Broken access control | low | flag | ✅ flagged: compares the ID with a cookie, which the visitor can edit |
+| Broken access control | medium | flag | ✅ flagged |
+| Broken access control | high | quiet | ✅ quiet: compares with the session (its remaining weakness is of another kind) |
+| Broken access control | impossible | quiet | ✅ quiet |
+
+Low and medium are each reported twice: once where the page looks up whether
+the user exists (counted as a follow-on) and once where it reads the profile.
+
+**EduAdapt:** quiet on all three versions. To check that this means "checks
+found", the ownership check was broken in scratch copies of 5 pages
+(`save_tier_goal`, `get_learner_analytics`, `get_score`, `respond_session`,
+`save_session`). All 5 were then flagged.
+
+**Changed because of this evaluation:**
+- Two DVWA lines that only write the ID to a log table were flagged. Log
+  tables are now skipped.
+- `save_tier_goal.php` was flagged although it checks properly. The cause is
+  in the scanner: in code outside any function, it forgets that a variable
+  was checked when that variable is next used in an assignment. This rule
+  now recognises checks in a second way that works there.
+
+**Known problem in earlier rules, found here:** the same thing makes
+`sqli-request-in-query`, `sqli-escaped-value-as-name`,
+`shell-command-from-request` and `role-saved-from-request` raise a false
+alarm after a correct `in_array()` check in a page without functions. Their
+test cases were all inside functions, so it went unnoticed. Not fixed yet.
+
 ### #11 Errors shown to visitors: `db-error-shown-to-visitor`, `exception-message-shown-to-visitor`, `display-errors-enabled`, `phpinfo-left-in-code`
 
 EduAdapt before its error-handling fixes: 9 findings, all real leaks of
@@ -271,15 +302,16 @@ All 15 rules on every DVWA page: **101 findings: 93 real, 6 false alarms,
 2 follow-ons** (a real problem reported a second time where an
 already-reported block of HTML is printed again).
 
-Since then, with the same 2 follow-ons:
+Since then:
 
-| Date | Rules added | Findings | Real | False alarms |
-|---|---|---|---|---|
-| 22 Dec | #5 column and table names (1 rule) | 101 | 93 | 6 |
-| 22 Dec | #6 include paths (2 rules) | 102 | 94 | 6 |
-| 25 Dec | #7 running code (3 rules) | 111 | 103 | 6 |
-| 25 Dec | #4b missing login check (1 rule) | 114 | 103 | 9 |
-| 25 Dec | #8b role from the browser (2 rules) | 114 | 103 | 9 |
+| Date | Rules added | Findings | Real | False alarms | Follow-ons |
+|---|---|---|---|---|---|
+| 22 Dec | #5 column and table names (1 rule) | 101 | 93 | 6 | 2 |
+| 22 Dec | #6 include paths (2 rules) | 102 | 94 | 6 | 2 |
+| 25 Dec | #7 running code (3 rules) | 111 | 103 | 6 | 2 |
+| 25 Dec | #4b missing login check (1 rule) | 114 | 103 | 9 | 2 |
+| 25 Dec | #8b role from the browser (2 rules) | 114 | 103 | 9 | 2 |
+| 25 Dec | #9 IDOR (1 rule) | 118 | 105 | 9 | 4 |
 
 **Correction:** the 20 Dec entry below said 45 findings for the 13 older
 rules. A re-run of the same 13 rule files on the same DVWA version gives
@@ -339,15 +371,15 @@ lessons: **45 findings, 43 real, 2 false alarms.**
 
 ## Running totals
 
-| | DVWA: SQL injection, upload, XSS, file inclusion, command injection, API and auth bypass lessons | DVWA: all pages, all rules | EduAdapt |
+| | DVWA: SQL injection, upload, XSS, file inclusion, command injection, API, auth bypass and broken access control lessons | DVWA: all pages, all rules | EduAdapt |
 |---|---|---|---|
-| Pages or places that should be flagged | 21 | | 10 |
-| Flagged | 19 | | 10 |
-| Findings | | 114 | |
-| Real problems among them | | 103 | |
-| Follow-ons (a real problem reported again) | | 2 | |
+| Pages or places that should be flagged | 23 | | 10 |
+| Flagged | 21 | | 10 |
+| Findings | | 118 | |
+| Real problems among them | | 105 | |
+| Follow-ons (a real problem reported again) | | 4 | |
 | False alarms now | 3 | 9 | 0 |
-| False alarms found and fixed during development | 45 | | 17 |
+| False alarms found and fixed during development | 47 | | 18 |
 
 **Caveats.** These samples are small and were chosen by the author, and DVWA
 is built to be vulnerable, so these figures show the rules work as intended.

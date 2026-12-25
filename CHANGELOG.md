@@ -6,6 +6,18 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### 2026-12-25 — Rule family #9: opening someone else's record (IDOR)
+
+**Added**
+- `rules/php/person-id.yaml`: `person-id-from-request` (`WARNING`, audit): a
+  person's ID from the request used in a query, with no sign that the page
+  compares it with the login. 26 test cases in 7 files.
+
+**Changed**
+- `docs/RULES.md`: family #9 marked Tested, with what counts as a check.
+- `docs/EVALUATION.md`: results for family #9; updated totals; a known false
+  alarm in four earlier rules, found during this work and not fixed yet.
+
 ### 2026-12-25 — Rule family #8: role chosen by the browser
 
 **Added**

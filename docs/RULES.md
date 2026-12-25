@@ -74,7 +74,7 @@ not followed.
 | 6 | `include` / `require` built from input | 1 | ERROR / WARNING | Taint + audit | High / medium | Yes | **Tested** |
 | 7 | Running code: `eval`, shell commands, `unserialize` | 1 | ERROR | Taint | High | Mostly | **Tested** |
 | 8 | Privilege from the browser: role in the form, `extract($_POST)` | 2 | ERROR | Taint + pattern | Medium–high | `extract` only | **Tested** |
-| 9 | IDOR: trusting `user_id` / `student_id` from the request | 2 | WARNING | Audit | Low–medium | **None** | Planned |
+| 9 | IDOR: trusting `user_id` / `student_id` from the request | 2 | WARNING | Audit | Low–medium | **None** | **Tested** |
 | 10 | Weak password storage and loose comparison | 2 | ERROR / WARNING | Pattern | High (name-scoped) | Partial, noisy | Planned |
 | 11 | Database errors and debug output shown to visitors | 2 | WARNING | Taint + pattern | Very high | `phpinfo` only | **Tested** |
 | 12 | File paths and URLs from input (traversal, SSRF) | 2 | ERROR | Taint | High | Partial | Planned |
@@ -444,9 +444,30 @@ analysers ([Al Kassar et al.][alkassar]).
 other people's records, add an ownership condition such as
 `AND teacher_id = ?`, bound to the session value.
 
-**How the rule finds it:** an audit for request keys named `user_id`,
-`uid`, `student_id`, `learner_id`, `teacher_id` reaching SQL in a file
-that also reads `$_SESSION`.
+**How the rule finds it:** `person-id-from-request` in
+[`rules/php/person-id.yaml`](../rules/php/person-id.yaml), an audit with 26
+test cases. It follows request fields named like a person's ID (`user_id`,
+`uid`, `student_id`, `customer_id` ...) into a query, or into one of the
+app's own functions together with the database connection. Any of these
+counts as a check:
+
+- the ID is used in the same query or function call as the login's own ID
+  (`$_SESSION['user_id']`), as in `WHERE student_id = ? AND teacher_id = ?`;
+- the page compares an ID with the login's own ID, before or after
+  fetching the record;
+- the ID is looked up in a list with `in_array()`;
+- the page checks for an admin.
+
+Being logged in, or having the role "teacher", does not count: neither says
+the record is yours. Comparing with a cookie does not count either. Lines
+that only note the ID in a log table are skipped.
+
+The plan was to look only at files that read `$_SESSION`. That would skip
+pages with no login at all, which are worse, so it was dropped.
+
+Not covered: record IDs with a plain name, such as `order.php?id=5`, because
+most `id` fields are harmless; and whether the check is right. If the query
+sits in another file, the rule only sees the call to it.
 
 **Why:** IDOR rose to #24 in the CWE Top 25 ([CWE Top 25][cwe25]) and led
 Intigriti's 2024 findings ([Intigriti][intigriti]).
